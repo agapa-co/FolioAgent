@@ -76,74 +76,105 @@ Most modern knowledge and AI tools require uploading your files to remote server
 
 ## Installation
 
-### Prebuilt Releases (Recommended)
+<p>
+  <a href="https://github.com/agapa-co/FolioAgent/releases/latest">
+    <img src="https://img.shields.io/badge/Download_Latest_Release-GitHub_Releases-111111?style=for-the-badge&logo=github&logoColor=white" alt="Download Latest Release on GitHub" />
+  </a>
+</p>
 
-Download the latest packaged release for your platform from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest):
+Jump to your platform: [Linux (APT / AUR / AppImage)](#linux) • [Windows](#windows) • [Android](#android) • [macOS](#macos) • [iOS / iPadOS](#ios--ipados) • [Build from Source](#manual-installation-building-from-source)
 
-| Platform | Architecture | Package | Notes |
-| :--- | :--- | :--- | :--- |
-| **Linux (AppImage)** | `x86_64` | `FolioAgent-v<ver>-linux-x86_64.AppImage` | Portable single-file AppImage (`chmod +x` and run) |
-| **Linux (Debian / Ubuntu)** | `amd64` | `folio-agent_<ver>_amd64.deb` | Install via `sudo apt install ./folio-agent_<ver>_amd64.deb` |
-| **Linux (Archive)** | `x64` | `FolioAgent-v<ver>-linux-x64.tar.gz` | Extract and run `./FolioAgent/folio_agent` |
-| **Linux (Arch AUR)** | `x86_64` | `folio-agent-bin` | Packaging recipe in [`packaging/aur/`](packaging/aur/README.md) |
-| **Windows 10/11** | `x64` | `FolioAgent-v<ver>-windows-x64-setup.exe` | Standard Inno Setup installer (WinGet manifests in [`packaging/windows/winget/`](packaging/windows/winget/README.md)) |
-| **Windows (Portable)** | `x64` | `FolioAgent-v<ver>-windows-x64-portable.zip` | Place a `portable.flag` file beside `folio_agent.exe` to keep data self-contained |
-| **Android** | `arm64-v8a` / `armeabi-v7a` / `x86_64` / Universal | `FolioAgent-v<ver>-android-<abi>.apk` | Most modern phones use `arm64-v8a`; FOSS builds (`-android-foss-*.apk`) omit Google ML Kit & `REQUEST_INSTALL_PACKAGES` for F-Droid / IzzyOnDroid |
-| **macOS** | Universal (`arm64` + `x64`) | `FolioAgent-v<ver>-macos-universal.dmg` / `.zip` | Metal GPU acceleration on Apple Silicon; ad-hoc signed when built without a paid Apple Developer ID |
-| **iOS / iPadOS** | `arm64` | `FolioAgent-v<ver>-ios-arm64-unsigned.ipa` | Unsigned IPA with embedded Rust XCFramework for AltStore Classic / SideStore / Sideloadly |
+### Linux
 
-#### macOS Installation
+#### Debian, Ubuntu, Linux Mint, Pop!_OS & Derivatives (`apt`)
 
-1. Download `FolioAgent-v<ver>-macos-universal.dmg` from GitHub Releases.
-2. Open the DMG file.
-3. Drag **FolioAgent.app** into the **Applications** folder.
-4. Launch the application.
-5. If Gatekeeper blocks the application on first launch, go to **System Settings → Privacy & Security → Open Anyway**, provided you trust the release.
+Add the official signed APT repository once to install FolioAgent and receive updates via `apt`:
 
-No Apple Developer account is required.
+```bash
+curl -fsSL https://agapa-co.github.io/FolioAgent/apt/folio-agent.gpg \
+  | sudo tee /usr/share/keyrings/folio-agent.gpg >/dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/folio-agent.gpg] https://agapa-co.github.io/FolioAgent/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/folio-agent.list
+sudo apt update && sudo apt install folio-agent
+```
 
-#### iOS — iPhone and iPad (Sideloading)
+> Prefer a one-off install? Download the `.deb` package from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest) and run `sudo apt install ./folio-agent_<version>_amd64.deb`.
 
-1. Download `FolioAgent-v<ver>-ios-arm64-unsigned.ipa` from GitHub Releases.
+#### Arch Linux & Derivatives (AUR)
+
+Install [`folio-agent-bin`](https://aur.archlinux.org/packages/folio-agent-bin) directly from the AUR:
+
+```bash
+yay -S folio-agent-bin
+```
+
+*(Also works with `paru -S folio-agent-bin` or any other AUR helper.)*
+
+#### Other Linux Distributions (AppImage & Archive)
+
+Download the latest portable **AppImage** or **`.tar.gz`** archive from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest):
+
+```bash
+# AppImage (x86_64 — single portable executable)
+chmod +x FolioAgent-v*-linux-x86_64.AppImage
+./FolioAgent-v*-linux-x86_64.AppImage
+```
+
+### Windows
+
+- **Direct download:** Get the latest Windows build from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest):
+  - **Installer (Recommended):** Download and run `FolioAgent-v*-windows-x64-setup.exe`.
+  - **Portable ZIP:** Extract `FolioAgent-v*-windows-x64-portable.zip` and place a `portable.flag` file beside `folio_agent.exe` to keep all app data self-contained.
+- **WinGet:** Coming soon.
+
+### Android
+
+- **Direct download:** Get the latest APK from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest):
+  - **Most modern devices:** Download `FolioAgent-v*-android-arm64-v8a.apk` (or `universal` if unsure of your device architecture).
+  - **FOSS build:** Download `FolioAgent-v*-android-foss-*.apk` for a build without Google ML Kit or `REQUEST_INSTALL_PACKAGES`.
+- **F-Droid:** Coming soon.
+
+### macOS
+
+Download `FolioAgent-v*-macos-universal.dmg` (Apple Silicon & Intel) from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest):
+
+1. Open the `.dmg` file and drag **FolioAgent.app** into **Applications**.
+2. Launch **FolioAgent** (Metal GPU acceleration is used automatically on Apple Silicon).
+3. If Gatekeeper blocks the first launch on an ad-hoc signed build, go to **System Settings → Privacy & Security → Open Anyway** — no Apple Developer account required.
+
+### iOS / iPadOS
+
+Download `FolioAgent-v*-ios-arm64-unsigned.ipa` from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest) and sideload with a free Apple account.
+
+<details>
+<summary><strong>Sideloading instructions (AltStore Classic / SideStore / Sideloadly)</strong></summary>
+
+1. Download `FolioAgent-v*-ios-arm64-unsigned.ipa` from [**GitHub Releases**](https://github.com/agapa-co/FolioAgent/releases/latest).
 2. Install a compatible sideloading tool:
    - [AltStore Classic](https://altstore.io)
    - [SideStore](https://sidestore.io)
    - [Sideloadly](https://sideloadly.io)
-3. Configure the tool using a free Apple account.
-4. Import the downloaded IPA and install it.
-5. Enable Developer Mode if required under **Settings → Privacy & Security → Developer Mode**.
-6. Trust the developer profile under **Settings → General → VPN & Device Management**, if prompted.
-7. Launch **FolioAgent**.
-8. Refresh the application signing before the seven-day expiration.
+3. Configure the tool using a free Apple account, import the downloaded IPA, and install it.
+4. Enable Developer Mode under **Settings → Privacy & Security → Developer Mode**, if required.
+5. Trust the developer profile under **Settings → General → VPN & Device Management**, if prompted.
+6. Launch **FolioAgent** and refresh the application signing before the 7-day expiration.
 
-Initial sideloading setup may require a Windows or macOS computer, depending on the selected tool.
+*Initial sideloading setup may require a Windows or macOS computer, depending on the selected tool.*
 
-#### Linux Quick Install
+</details>
 
-```bash
-# AppImage (any x86_64 distro)
-chmod +x FolioAgent-v1.0.0-linux-x86_64.AppImage
-./FolioAgent-v1.0.0-linux-x86_64.AppImage
+### Verification, Updates & Add-ons
 
-# Debian / Ubuntu / Linux Mint / Pop!_OS
-sudo apt install ./folio-agent_1.0.0_amd64.deb
-```
+- **Verify download integrity:** Every GitHub Release includes `SHA256SUMS.txt` — verify with `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+- **Built-in Auto-Updater:** Opt into automatic update checks under **Settings → Updates** (manual or daily/weekly/monthly checks with ETag caching and SHA-256 verification before install).
+- **Headless CLI:** Query your existing local SQLite index directly from the terminal:
+  ```bash
+  folio_agent search "quarterly budget"
+  folio_agent stats
+  ```
 
-See [`packaging/aur/README.md`](packaging/aur/README.md), [`packaging/debian/README.md`](packaging/debian/README.md), [`packaging/windows/winget/README.md`](packaging/windows/winget/README.md), and [`packaging/fdroid/README.md`](packaging/fdroid/README.md) for package-manager publishing workflows.
-
-#### Verify Download Integrity
-
-Every GitHub Release includes a `SHA256SUMS.txt` file:
-
-```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
-```
-
-#### Built-in Auto-Updater
-
-FolioAgent includes an opt-in **GitHub Releases updater** under **Settings → Updates** (manual or scheduled daily/weekly/monthly checks with ETag caching and SHA-256 verification before install).
-
-### Optional: Offline Web Clipper Extension
+<details>
+<summary><strong>Optional: Offline Web Clipper Extension (Chrome / Edge / Brave / Firefox)</strong></summary>
 
 Save clean Markdown or sanitized offline HTML straight into a watched FolioAgent folder:
 
@@ -151,9 +182,14 @@ Save clean Markdown or sanitized offline HTML straight into a watched FolioAgent
 2. **Firefox:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `extensions/web_clipper/manifest.json`.
 3. Add your browser's `Downloads/FolioAgent-Clips` directory as a watched folder in **Library**.
 
+</details>
+
 ---
 
 ## Manual Installation (Building from Source)
+
+<details>
+<summary><strong>Expand build-from-source instructions (Flutter + Rust)</strong></summary>
 
 ### Prerequisites
 
@@ -239,14 +275,9 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 
 </details>
 
-### Headless CLI
+*Packaging & distribution guides:* [`packaging/debian`](packaging/debian/README.md) • [`packaging/aur`](packaging/aur/README.md) • [`packaging/windows/winget`](packaging/windows/winget/README.md) • [`packaging/fdroid`](packaging/fdroid/README.md)
 
-FolioAgent can also be queried headlessly from the terminal against your existing local SQLite index:
-
-```bash
-folio_agent search "quarterly budget"
-folio_agent stats
-```
+</details>
 
 ---
 
