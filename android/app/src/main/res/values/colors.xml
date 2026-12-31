@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="launch_background">#FFFFFF</color>
+    <color name="window_ground">#F3F3F6</color>
+    <color name="notification_accent_primary">#4F46E5</color>
+    <color name="notification_accent_indexing">#4F46E5</color>
+    <color name="notification_accent_embedding">#0D9488</color>
+    <color name="notification_accent_ai">#7C3AED</color>
+    <color name="notification_accent_download">#2563EB</color>
+    <color name="notification_accent_warning">#D97706</color>
+    <color name="notification_accent_success">#16A34A</color>
+</resources>

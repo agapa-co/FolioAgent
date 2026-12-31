@@ -1,0 +1,5 @@
+# Default nektos/act configuration for FolioAgent
+# Uses medium Ubuntu image with common build tools preinstalled.
+-P ubuntu-latest=catthehacker/ubuntu:act-latest
+--secret-file .secrets
+--container-architecture linux/amd64

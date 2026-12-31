@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>FolioAgent Web Clipper</title>
+    <style>
+      body { font-family: system-ui, -apple-system, sans-serif; width: 320px; margin: 0; padding: 16px; background: #fafaf9; color: #18181b; }
+      h1 { font-size: 15px; margin: 0 0 12px 0; }
+      label { display: block; font-size: 12px; color: #52525b; margin: 8px 0 4px; }
+      input, select { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #d4d4d8; border-radius: 6px; font-size: 13px; }
+      button { margin-top: 12px; width: 100%; padding: 9px 12px; border: none; border-radius: 6px; background: #18181b; color: #fff; font-weight: 600; cursor: pointer; }
+      #status { margin-top: 10px; font-size: 12px; color: #52525b; }
+    </style>
+  </head>
+  <body>
+    <h1>Clip to FolioAgent</h1>
+    <label for="tags">Tags (comma-separated)</label>
+    <input id="tags" type="text" placeholder="research/web, reading-list" />
+    <label for="format">Offline Format</label>
+    <select id="format">
+      <option value="md">Clean Markdown (.md) with YAML frontmatter</option>
+      <option value="html">Sanitized Offline HTML (.html)</option>
+    </select>
+    <label for="subfolder">Downloads Subfolder (watched by FolioAgent)</label>
+    <input id="subfolder" type="text" value="FolioAgent-Clips" />
+    <button id="clipBtn">Save Offline Clip</button>
+    <div id="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,131 @@
+name: AUR Release
+
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: 'Published GitHub Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Published GitHub Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur-release
+  cancel-in-progress: false
+
+jobs:
+  publish-aur:
+    name: Publish folio-agent-bin to AUR
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Check AUR configuration & release tag
+        id: check
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          TAG_INPUT: ${{ inputs.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          TAG="${TAG_INPUT:-$RELEASE_TAG}"
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not determine release tag."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            if [ "$IS_PRERELEASE" = "true" ] || [[ "$TAG" == *-build.* ]]; then
+              echo "Skipping AUR publish for pre-release / build tag: ${TAG}"
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "AUR_SSH_PRIVATE_KEY secret is not configured; skipping automated AUR publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Update PKGBUILD and .SRCINFO from GitHub Release
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x packaging/aur/folio-agent-bin/update_aur.sh
+          ./packaging/aur/folio-agent-bin/update_aur.sh "${VERSION}"
+
+      - name: Configure AUR SSH key
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          printf '%s\n' "${AUR_SSH_PRIVATE_KEY}" > "${HOME}/.ssh/aur"
+          chmod 600 "${HOME}/.ssh/aur"
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> "${HOME}/.ssh/known_hosts"
+          chmod 644 "${HOME}/.ssh/known_hosts"
+          cat > "${HOME}/.ssh/config" <<EOF
+          Host aur.archlinux.org
+            IdentityFile ${HOME}/.ssh/aur
+            User aur
+            IdentitiesOnly yes
+          EOF
+          chmod 600 "${HOME}/.ssh/config"
+
+      - name: Commit and push to AUR (folio-agent-bin)
+        if: ${{ !env.ACT && steps.check.outputs.enabled == 'true' }}
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME || 'Agapa' }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL || 'noreply@agapa.dev' }}
+        run: |
+          set -euo pipefail
+          AUR_DIR="${RUNNER_TEMP}/aur-folio-agent-bin"
+          rm -rf "${AUR_DIR}"
+          git clone ssh://aur@aur.archlinux.org/folio-agent-bin.git "${AUR_DIR}"
+
+          cp packaging/aur/folio-agent-bin/PKGBUILD "${AUR_DIR}/PKGBUILD"
+          cp packaging/aur/folio-agent-bin/.SRCINFO "${AUR_DIR}/.SRCINFO"
+
+          cd "${AUR_DIR}"
+          git config user.name "${AUR_GIT_NAME}"
+          git config user.email "${AUR_GIT_EMAIL}"
+          git add PKGBUILD .SRCINFO
+
+          if git diff --cached --quiet; then
+            echo "AUR package folio-agent-bin is already up to date for v${VERSION}."
+            exit 0
+          fi
+
+          git commit -m "Update folio-agent-bin to v${VERSION}"
+          git push origin HEAD:master
+
+      - name: Clean up AUR SSH key
+        if: always()
+        run: |
+          rm -f "${HOME}/.ssh/aur" "${HOME}/.ssh/config"

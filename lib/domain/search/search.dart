@@ -1,0 +1,11 @@
+export 'package:folio_agent/domain/search/entities/document_embedding.dart';
+export 'package:folio_agent/domain/search/entities/document_navigation_target.dart';
+export 'package:folio_agent/domain/search/contracts/i_embedding_repository.dart';
+export 'package:folio_agent/domain/search/contracts/i_hybrid_search_engine.dart';
+export 'package:folio_agent/domain/search/contracts/i_keyword_search_engine.dart';
+export 'package:folio_agent/domain/search/contracts/i_vector_index.dart';
+export 'package:folio_agent/domain/search/entities/saved_search.dart';
+export 'package:folio_agent/domain/search/entities/search_hit.dart';
+export 'package:folio_agent/domain/search/entities/search_mode.dart';
+export 'package:folio_agent/domain/search/entities/search_query.dart';
+export 'package:folio_agent/domain/search/entities/search_query_dsl.dart';

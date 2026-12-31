@@ -1,0 +1,38 @@
+app-id: dev.agapa.folioagent
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: folio_agent
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home:ro
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.portal.Desktop
+  # Network permission exists only for user-initiated model downloads or opt-in external AI APIs.
+  - --share=network
+
+modules:
+  - name: folio-agent
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/folio_agent /app/bin /app/share/applications /app/share/icons/hicolor/256x256/apps
+      - cp -r bundle/* /app/folio_agent/
+      - ln -s /app/folio_agent/folio_agent /app/bin/folio_agent
+      - install -Dm644 dev.agapa.folioagent.desktop /app/share/applications/dev.agapa.folioagent.desktop
+      - install -Dm644 folio_agent.png /app/share/icons/hicolor/256x256/apps/dev.agapa.folioagent.png
+      - install -Dm644 dev.agapa.folioagent.metainfo.xml /app/share/metainfo/dev.agapa.folioagent.metainfo.xml
+    sources:
+      - type: dir
+        path: ../../build/linux/x64/release
+      - type: file
+        path: ../../linux/assets/dev.agapa.folioagent.desktop
+      - type: file
+        path: ../../linux/assets/dev.agapa.folioagent.metainfo.xml
+      - type: file
+        path: ../../linux/assets/app_icon.png
+        dest-filename: folio_agent.png

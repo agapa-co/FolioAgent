@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=FolioAgent
+Comment=Privacy-first offline document intelligence and local AI agent
+Exec=folio_agent %U
+Icon=dev.agapa.folioagent
+Terminal=false
+Type=Application
+Categories=Office;Utility;
+Keywords=documents;search;offline;ai;pdf;notes;knowledge;
+MimeType=application/pdf;text/markdown;text/plain;text/csv;application/epub+zip;application/vnd.openxmlformats-officedocument.wordprocessingml.document;
+StartupWMClass=dev.agapa.folioagent

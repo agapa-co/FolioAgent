@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.agapa.folioagent</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>FolioAgent</name>
+  <summary>Privacy-first, offline document intelligence and local AI agent</summary>
+  <developer id="dev.agapa">
+    <name>Agapa</name>
+  </developer>
+  <description>
+    <p>
+      FolioAgent is a privacy-first, offline-first personal document intelligence
+      application and local AI agent. Index, search, annotate, connect, and chat
+      with your local documents without uploading files to any cloud server.
+    </p>
+    <ul>
+      <li>Full-text SQLite FTS5, semantic ONNX embeddings, and hybrid reranked search</li>
+      <li>20+ offline formats including PDF, DOCX, XLSX, PPTX, EPUB, ODF, Markdown, HTML, email archives, images, and source code</li>
+      <li>Offline OCR, active reading highlights and notes, and a deterministic Knowledge Graph</li>
+      <li>Optional in-app local LLM inference (GGUF / llama.cpp and LiteRT-LM) with grounded source citations</li>
+      <li>Embedded zero-network Rust compute engine with strict offline-first privacy guarantees</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.agapa.folioagent.desktop</launchable>
+  <url type="homepage">https://github.com/agapa-co/FolioAgent</url>
+  <url type="bugtracker">https://github.com/agapa-co/FolioAgent/issues</url>
+  <url type="vcs-browser">https://github.com/agapa-co/FolioAgent</url>
+  <provides>
+    <binary>folio_agent</binary>
+  </provides>
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.0.0" date="2026-12-31">
+      <description>
+        <p>Initial 1.0.0 cross-platform release with offline hybrid search, local AI assistant, Knowledge Graph, and embedded Rust compute engine.</p>
+      </description>
+    </release>
+  </releases>
+</component>

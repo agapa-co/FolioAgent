@@ -1,0 +1,26 @@
+[package]
+name = "folio_ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "folio_rust"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+folio_core.workspace = true
+folio_extract.workspace = true
+folio_fs.workspace = true
+folio_search.workspace = true
+folio_vision.workspace = true
+folio_analytics.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+zip.workspace = true

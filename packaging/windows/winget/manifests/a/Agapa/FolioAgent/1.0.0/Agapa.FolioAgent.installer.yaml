@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: Agapa.FolioAgent
+PackageVersion: 1.0.0
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.17763.0
+InstallerType: inno
+UpgradeBehavior: install
+Commands:
+  - folio_agent
+ProductCode: '{8D6B9E12-4F5A-4D7A-9C3E-2A7E91F0B321}_is1'
+AppsAndFeaturesEntries:
+  - DisplayName: FolioAgent
+    Publisher: FolioAgent
+    ProductCode: '{8D6B9E12-4F5A-4D7A-9C3E-2A7E91F0B321}_is1'
+    InstallerType: inno
+Installers:
+  - Architecture: x64
+    Scope: user
+    InstallerUrl: https://github.com/agapa-co/FolioAgent/releases/download/v1.0.0/FolioAgent-v1.0.0-windows-x64-setup.exe
+    InstallerSha256: REPLACE_WITH_64_HEX_UPPERCASE_SHA256_FROM_RELEASE_SHA256SUMS
+    InstallerSwitches:
+      Custom: /CURRENTUSER
+  - Architecture: x64
+    Scope: machine
+    InstallerUrl: https://github.com/agapa-co/FolioAgent/releases/download/v1.0.0/FolioAgent-v1.0.0-windows-x64-setup.exe
+    InstallerSha256: REPLACE_WITH_64_HEX_UPPERCASE_SHA256_FROM_RELEASE_SHA256SUMS
+    InstallerSwitches:
+      Custom: /ALLUSERS
+ManifestType: installer
+ManifestVersion: 1.10.0

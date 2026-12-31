@@ -1,0 +1,61 @@
+# FolioAgent Rust Engine supply-chain and offline-only policy.
+# Verified via `cargo deny check`.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+ignore = []
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    "GPL-3.0-or-later",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+# Strict offline-only invariant:
+# Zero HTTP, TLS, WebSocket, or raw network client crates may enter the Rust engine.
+deny = [
+    { name = "reqwest", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "hyper", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "hyper-util", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "ureq", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "curl", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "curl-sys", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "tokio-tungstenite", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "tungstenite", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "openssl", reason = "Offline-only invariant: No TLS stacks in offline Rust engine" },
+    { name = "openssl-sys", reason = "Offline-only invariant: No TLS stacks in offline Rust engine" },
+    { name = "rustls", reason = "Offline-only invariant: No TLS stacks in offline Rust engine" },
+    { name = "native-tls", reason = "Offline-only invariant: No TLS stacks in offline Rust engine" },
+    { name = "isahc", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "surf", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "actix-web", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "axum", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "warp", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "tonic", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "quinn", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "h2", reason = "Offline-only invariant: Rust engine must never make network calls" },
+    { name = "h3", reason = "Offline-only invariant: Rust engine must never make network calls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

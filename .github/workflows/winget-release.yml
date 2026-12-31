@@ -1,0 +1,41 @@
+name: WinGet Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Published GitHub Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  submit-winget:
+    name: Submit update PR to microsoft/winget-pkgs
+    runs-on: windows-latest
+    steps:
+      - name: Check WINGET_GITHUB_TOKEN availability
+        id: check-token
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINGET_TOKEN)) {
+            Write-Host "WINGET_GITHUB_TOKEN secret is not configured; skipping automated WinGet PR submission."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=false"
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=true"
+          }
+
+      - name: Publish to WinGet via winget-releaser
+        if: ${{ !env.ACT && steps.check-token.outputs.enabled == 'true' }}
+        uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: Agapa.FolioAgent
+          installers-regex: 'FolioAgent-v.*-windows-x64-setup\.exe$'
+          release-tag: ${{ inputs.tag_name || github.event.release.tag_name }}
+          token: ${{ secrets.WINGET_GITHUB_TOKEN }}

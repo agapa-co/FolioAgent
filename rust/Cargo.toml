@@ -1,0 +1,57 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/folio_core",
+    "crates/folio_fs",
+    "crates/folio_extract",
+    "crates/folio_search",
+    "crates/folio_vision",
+    "crates/folio_analytics",
+    "crates/folio_ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+folio_core = { path = "crates/folio_core", version = "0.1.0" }
+folio_fs = { path = "crates/folio_fs", version = "0.1.0" }
+folio_extract = { path = "crates/folio_extract", version = "0.1.0" }
+folio_search = { path = "crates/folio_search", version = "0.1.0" }
+folio_vision = { path = "crates/folio_vision", version = "0.1.0" }
+folio_analytics = { path = "crates/folio_analytics", version = "0.1.0" }
+rayon = "1.12"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+parking_lot = "0.12"
+once_cell = "1.21"
+crossbeam-channel = "0.5"
+sha2 = "0.10"
+hex = "0.4"
+globset = "0.4"
+infer = "0.19"
+notify = "8"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
+encoding_rs = "0.8"
+memmap2 = "0.9"
+aho-corasick = "1.1"
+ahash = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
+unicode-bidi = "0.3"
+similar = "2.7"
+regex = "1.11"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = "symbols"
+
+[profile.dev]
+panic = "unwind"

@@ -1,0 +1,178 @@
+name: APT Repository Release
+
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: 'Published GitHub Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Published GitHub Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-apt-repo:
+    name: Build & sign static APT repository
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - name: Check APT GPG configuration & release tag
+        id: check
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          TAG_INPUT: ${{ inputs.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          TAG="${TAG_INPUT:-$RELEASE_TAG}"
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not determine release tag."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            if [ "$IS_PRERELEASE" = "true" ] || [[ "$TAG" == *-build.* ]]; then
+              echo "Skipping APT repository publish for pre-release / build tag: ${TAG}"
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          if [ -z "$APT_GPG_PRIVATE_KEY" ]; then
+            echo "APT_GPG_PRIVATE_KEY secret is not configured; skipping automated APT repository publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Install APT repository & GPG tools
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils gnupg
+
+      - name: Download .deb package from GitHub Release
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.check.outputs.tag }}
+          VERSION: ${{ steps.check.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/deb
+          gh release download "${TAG}" \
+            --repo "${REPO}" \
+            --pattern "folio-agent_${VERSION}_amd64.deb" \
+            --dir dist/deb
+          ls -lh dist/deb
+
+      - name: Generate and GPG-sign static APT repository
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+          APT_GPG_KEY_ID: ${{ secrets.APT_GPG_KEY_ID }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          GNUPGHOME="$(mktemp -d)"
+          chmod 700 "${GNUPGHOME}"
+          export GNUPGHOME
+          echo "APT_GNUPGHOME=${GNUPGHOME}" >> "$GITHUB_ENV"
+
+          printf '%s\n' "${APT_GPG_PRIVATE_KEY}" | gpg --batch --import
+
+          KEY_ID="${APT_GPG_KEY_ID:-}"
+          if [ -z "${KEY_ID}" ]; then
+            KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+          fi
+          if [ -z "${KEY_ID}" ]; then
+            echo "::error::Failed to determine GPG key fingerprint from APT_GPG_PRIVATE_KEY."
+            exit 1
+          fi
+          echo "Signing APT repository with GPG key fingerprint: ${KEY_ID}"
+
+          chmod +x packaging/debian/generate_apt_repo.sh
+          APT_GPG_KEY_ID="${KEY_ID}" \
+          APT_GPG_PASSPHRASE="${APT_GPG_PASSPHRASE}" \
+            ./packaging/debian/generate_apt_repo.sh dist/deb pages-site/apt
+
+          touch pages-site/.nojekyll
+          cat > pages-site/index.html <<EOF
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <title>FolioAgent APT Repository</title>
+            <style>
+              body { font-family: system-ui, sans-serif; max-width: 780px; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.6; }
+              pre { background: #111827; color: #f9fafb; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+            </style>
+          </head>
+          <body>
+            <h1>FolioAgent APT Repository</h1>
+            <p>Latest packaged release: <strong>v${VERSION}</strong> (Debian / Ubuntu <code>amd64</code>).</p>
+            <pre><code>curl -fsSL https://agapa-co.github.io/FolioAgent/apt/folio-agent.gpg \\
+            | sudo tee /usr/share/keyrings/folio-agent.gpg &gt;/dev/null
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/folio-agent.gpg] https://agapa-co.github.io/FolioAgent/apt stable main" \\
+            | sudo tee /etc/apt/sources.list.d/folio-agent.list
+          sudo apt update &amp;&amp; sudo apt install folio-agent</code></pre>
+          </body>
+          </html>
+          EOF
+
+      - name: Setup GitHub Pages
+        if: ${{ !env.ACT && steps.check.outputs.enabled == 'true' }}
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: ${{ !env.ACT && steps.check.outputs.enabled == 'true' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-site
+
+      - name: Clean up temporary GPG home
+        if: always() && env.APT_GNUPGHOME != ''
+        run: rm -rf "${APT_GNUPGHOME}"
+
+  deploy-pages:
+    name: Deploy APT repository to GitHub Pages
+    needs: build-apt-repo
+    if: needs.build-apt-repo.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        if: ${{ !env.ACT }}
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,11 @@
+export 'package:folio_agent/domain/models/gguf_metadata.dart';
+export 'package:folio_agent/domain/models/i_model_repository.dart';
+export 'package:folio_agent/domain/models/local_model_config.dart';
+export 'package:folio_agent/domain/models/model_asset.dart';
+export 'package:folio_agent/domain/models/model_catalog_entry.dart';
+export 'package:folio_agent/domain/models/model_configuration.dart';
+export 'package:folio_agent/domain/models/model_download_progress.dart';
+export 'package:folio_agent/domain/models/model_download_task.dart';
+export 'package:folio_agent/domain/models/model_memory_guard.dart';
+export 'package:folio_agent/domain/models/model_reasoning_profile.dart';
+export 'package:folio_agent/domain/models/model_role.dart';

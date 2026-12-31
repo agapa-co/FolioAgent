@@ -1,0 +1,101 @@
+import java.util.Properties
+import java.io.FileInputStream
+
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+// Enable strict FOSS mode for F-Droid / IzzyOnDroid via `-Pfoss=true` or `FOLIO_FOSS=1`.
+// Strips proprietary Google ML Kit OCR (falling back cleanly to Tesseract / ONNX / VLM OCR)
+// and removes REQUEST_INSTALL_PACKAGES so store clients manage updates.
+def isFossBuild = (project.hasProperty("foss") && project.property("foss").toString().toBoolean()) ||
+    System.getenv("FOLIO_FOSS") == "1"
+
+android {
+    namespace = "dev.agapa.folioagent"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = "dev.agapa.folioagent"
+        minSdk = flutter.minSdkVersion
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode.toInteger()
+        versionName = flutter.versionName
+    }
+
+    dependenciesInfo {
+        // Omit Google's encrypted DEPENDENCY_INFO_BLOCK signing metadata so APKs remain
+        // reproducible and pass F-Droid / IzzyOnDroid binary scanners cleanly.
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    if (isFossBuild) {
+        sourceSets {
+            release {
+                manifest.srcFile "src/foss/AndroidManifest.xml"
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // LiteRT-LM NPU dispatch and llama.cpp Hexagon HTP require extracted native .so libraries.
+            useLegacyPackaging = true
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = keystoreProperties.getProperty("storeFile") != null ? file(keystoreProperties.getProperty("storeFile")) : null
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = keystorePropertiesFile.exists() && signingConfigs.release.storeFile != null
+                ? signingConfigs.release
+                : signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
+
+dependencies {
+    implementation "androidx.core:core-ktx:1.15.0"
+    implementation "androidx.work:work-runtime-ktx:2.10.0"
+    if (!isFossBuild) {
+        implementation "com.google.mlkit:text-recognition:16.0.1"
+    }
+    implementation "cz.adaptech.tesseract4android:tesseract4android:4.9.0"
+}

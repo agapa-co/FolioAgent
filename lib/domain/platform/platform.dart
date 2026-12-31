@@ -1,0 +1,15 @@
+export 'package:folio_agent/domain/platform/i_background_job_runner.dart';
+export 'package:folio_agent/domain/platform/i_document_opener.dart';
+export 'package:folio_agent/domain/platform/i_document_renderer.dart';
+export 'package:folio_agent/domain/platform/i_file_picker.dart';
+export 'package:folio_agent/domain/platform/i_file_system_adapter.dart';
+export 'package:folio_agent/domain/platform/i_file_watcher.dart';
+export 'package:folio_agent/domain/platform/i_folder_picker.dart';
+export 'package:folio_agent/domain/platform/i_hardware_detector.dart';
+export 'package:folio_agent/domain/platform/i_local_model_runtime.dart';
+export 'package:folio_agent/domain/platform/i_notification_service.dart';
+export 'package:folio_agent/domain/platform/i_ocr_engine.dart';
+export 'package:folio_agent/domain/platform/i_power_monitor.dart';
+export 'package:folio_agent/domain/platform/i_secure_storage.dart';
+export 'package:folio_agent/domain/platform/i_speech_to_text_engine.dart';
+export 'package:folio_agent/domain/platform/shared_capture.dart';

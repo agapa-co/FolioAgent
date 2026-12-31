@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+  push:
+    branches:
+      - main
+      - dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust Workspace (fmt, clippy, test, deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --check
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+      - name: Verify dependency licenses and offline bans (cargo-deny)
+        run: cargo deny --manifest-path rust/Cargo.toml check
+
+      - name: Build release libfolio_rust.so & audit exported symbols
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --release -p folio_ffi
+          so_path="rust/target/release/libfolio_rust.so"
+          if [ ! -s "$so_path" ]; then
+            echo "::error::Expected compiled library at $so_path"
+            exit 1
+          fi
+          syms="$(nm -D --defined-only "$so_path" | awk 'NF >= 3 {print $3}')"
+          if ! printf '%s\n' "$syms" | grep -qx 'folio_rust_ping'; then
+            echo "::error::libfolio_rust.so is missing required symbol folio_rust_ping"
+            exit 1
+          fi
+          unexpected="$(printf '%s\n' "$syms" | grep -v '^folio_rust_' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "::error::libfolio_rust.so exported non-folio_rust_* symbols:"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+          echo "Verified libfolio_rust.so exports only folio_rust_* symbols."
+
+      - name: Upload libfolio_rust.so for Flutter tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-libfolio-rust-linux-x64
+          path: rust/target/release/libfolio_rust.so
+          retention-days: 1
+          if-no-files-found: error
+
+  flutter:
+    name: Dart & Flutter (format, analyze, test)
+    needs: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download compiled libfolio_rust.so
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-libfolio-rust-linux-x64
+          path: rust/target/release
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dart & Flutter dependencies
+        run: flutter pub get
+
+      - name: Verify Dart formatting
+        run: dart format --output=none --set-exit-if-changed --page-width 140 .
+
+      - name: Run Flutter static analysis
+        run: flutter analyze
+
+      - name: Run Flutter test suite
+        run: flutter test

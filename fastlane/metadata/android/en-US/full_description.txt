@@ -1,0 +1,12 @@
+FolioAgent is a privacy-first, offline-first document intelligence app and local AI agent.
+
+Index, search, annotate, connect, and chat with your local documents without uploading files to remote servers.
+
+Key Features:
+- 100% Offline-First & Private: Zero mandatory cloud backend, zero startup network traffic, zero telemetry, and zero ads.
+- Read-Only Source Files: Original documents remain untouched using Android Storage Access Framework (SAF) URIs.
+- 20+ Document Formats: PDF, DOCX, XLSX, PPTX, EPUB, ODT, ODS, ODP, RTF, Markdown, CSV, HTML/MHTML, EML/MBOX, images, and source code.
+- Hybrid Search Engine: SQLite FTS5 keyword search paired with local ONNX semantic embeddings and cross-encoder reranking.
+- Offline OCR & Active Reading: On-device Tesseract OCR (including in-app language packs such as English and Persian), highlights, Markdown notes, and a deterministic Knowledge Graph.
+- Optional Local AI Assistant: Run GGUF (llama.cpp) and LiteRT-LM models directly on-device with grounded citations, or optionally connect to your own local/external AI endpoints behind explicit user consent.
+- Embedded Zero-Network Rust Engine: Hardware-accelerated scanning, hashing, parsing, SIMD vector search, and duplicate detection.

@@ -1,0 +1,6 @@
+{
+  global:
+    folio_rust_*;
+  local:
+    *;
+};

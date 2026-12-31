@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: Agapa.FolioAgent
+PackageVersion: 1.0.0
+PackageLocale: en-US
+Publisher: Agapa
+PublisherUrl: https://github.com/agapa-co
+PublisherSupportUrl: https://github.com/agapa-co/FolioAgent/issues
+Author: Agapa
+PackageName: FolioAgent
+PackageUrl: https://github.com/agapa-co/FolioAgent
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/agapa-co/FolioAgent/blob/main/LICENSE
+Copyright: Copyright (c) 2025-2026 Agapa
+ShortDescription: Privacy-first, cross-platform offline document intelligence and local AI agent.
+Description: |-
+  FolioAgent is a privacy-first, offline-first personal document intelligence application and local AI agent.
+  Index, search, annotate, connect, and chat with your local documents across 20+ formats (PDF, DOCX, XLSX,
+  PPTX, EPUB, ODF, Markdown, HTML, email archives, images, and source code) using SQLite FTS5, local ONNX
+  embeddings, offline OCR, a deterministic Knowledge Graph, an embedded zero-network Rust compute engine,
+  and optional local GGUF / LiteRT-LM AI models.
+Moniker: folioagent
+Tags:
+  - ai
+  - document-search
+  - flutter
+  - knowledge-base
+  - llama
+  - local-ai
+  - notes
+  - ocr
+  - offline
+  - pdf
+  - privacy
+  - rust
+ReleaseNotesUrl: https://github.com/agapa-co/FolioAgent/releases/tag/v1.0.0
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

@@ -1,0 +1,7 @@
+Initial 1.0.0 release:
+- Offline hybrid search (SQLite FTS5 + local ONNX semantic embeddings + reranking)
+- Embedded zero-network Rust compute engine (16 KB ELF page-aligned)
+- 20+ offline document formats with PDF/DOCX/EPUB/Code viewers and active reading notes
+- Offline OCR with Tesseract language packs and deterministic Knowledge Graph
+- Local GGUF / LiteRT-LM AI assistant with grounded citations and study flashcards
+- Strict FOSS build without Google ML Kit or self-update install permissions

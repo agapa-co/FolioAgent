@@ -1,0 +1,917 @@
+name: Build & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract version from pubspec.yaml
+        id: meta
+        shell: bash
+        run: |
+          raw_version=$(awk '/^version:/ {print $2; exit}' pubspec.yaml | tr -d "\"'\r")
+          pubspec_version="${raw_version%%+*}"
+          pubspec_build="${raw_version##*+}"
+          if [ "${pubspec_build}" = "${raw_version}" ] || [ -z "${pubspec_build}" ]; then
+            pubspec_build="${{ github.run_number }}"
+          fi
+
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag_name="${{ github.ref_name }}"
+            version_name="${tag_name#v}"
+            version_name="${version_name%%-build.*}"
+            build_number="${pubspec_build}"
+          else
+            version_name="${pubspec_version}"
+            build_number="${{ github.run_number }}"
+            tag_name="v${version_name}-build.${build_number}"
+          fi
+
+          echo "version_name=${version_name}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${build_number}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${tag_name}" >> "$GITHUB_OUTPUT"
+
+          echo "Preparing release ${tag_name} (version=${version_name}, build=${build_number})"
+
+  build-linux:
+    name: Build Linux (x64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Free disk space
+        if: ${{ !env.ACT }}
+        run: |
+          df -h /
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /usr/share/swift \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/miniconda \
+            /usr/local/share/powershell \
+            /opt/az \
+            /usr/local/aws-cli \
+            /usr/local/aws-sam-cli
+          sudo apt-get clean
+          df -h /
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev \
+            libsecret-1-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build embedded Rust compute engine (Linux x64)
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --release -p folio_ffi
+          if [ ! -s rust/target/release/libfolio_rust.so ]; then
+            echo "::error::Missing rust/target/release/libfolio_rust.so after cargo build"
+            exit 1
+          fi
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Linux desktop & install dependencies
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+
+      - name: Build Linux release
+        env:
+          FOLIO_REQUIRE_RUST: "1"
+        run: |
+          flutter build linux --release \
+            --build-name="${{ needs.prepare.outputs.version_name }}" \
+            --build-number="${{ needs.prepare.outputs.build_number }}"
+
+      - name: Audit bundled libfolio_rust.so
+        run: |
+          set -euo pipefail
+          so_path="build/linux/x64/release/bundle/lib/libfolio_rust.so"
+          if [ ! -s "$so_path" ]; then
+            echo "::error::Missing bundled Rust engine at $so_path"
+            exit 1
+          fi
+          syms="$(nm -D --defined-only "$so_path" | awk 'NF >= 3 {print $3}')"
+          if ! printf '%s\n' "$syms" | grep -qx 'folio_rust_ping'; then
+            echo "::error::Bundled libfolio_rust.so is missing required symbol folio_rust_ping"
+            exit 1
+          fi
+          unexpected="$(printf '%s\n' "$syms" | grep -v '^folio_rust_' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "::error::Bundled libfolio_rust.so exported non-folio_rust_* symbols:"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+          echo "Verified bundled Linux libfolio_rust.so symbol isolation."
+
+      - name: Install appimagetool
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" \
+            -o "${RUNNER_TEMP}/appimagetool"
+          chmod +x "${RUNNER_TEMP}/appimagetool"
+          echo "APPIMAGETOOL=${RUNNER_TEMP}/appimagetool" >> "$GITHUB_ENV"
+
+      - name: Package Linux tarball, AppImage, and Debian (.deb)
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare.outputs.version_name }}"
+          chmod +x packaging/linux/build_linux_release.sh packaging/linux/build_appimage.sh packaging/debian/build_deb.sh
+          ./packaging/linux/build_linux_release.sh \
+            --skip-build \
+            --version "$version" \
+            --require-appimage \
+            --require-deb
+
+          mkdir -p dist
+          cp "dist/linux/FolioAgent-v${version}-linux-x64.tar.gz" dist/
+          cp "dist/linux/FolioAgent-v${version}-linux-x86_64.AppImage" dist/
+          cp "dist/linux/folio-agent_${version}_amd64.deb" dist/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-linux-x64.tar.gz
+            dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-linux-x86_64.AppImage
+            dist/folio-agent_${{ needs.prepare.outputs.version_name }}_amd64.deb
+          retention-days: 7
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64)
+    needs: prepare
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build embedded Rust compute engine (Windows x64)
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --release -p folio_ffi
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          if (-not (Test-Path "rust\target\release\folio_rust.dll")) {
+            Write-Error "Missing rust\target\release\folio_rust.dll after cargo build"
+            exit 1
+          }
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Enable Windows desktop & install dependencies
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+
+      - name: Build Windows release
+        shell: pwsh
+        env:
+          FOLIO_REQUIRE_RUST: "1"
+        run: |
+          flutter build windows --release `
+            --build-name="${{ needs.prepare.outputs.version_name }}" `
+            --build-number="${{ needs.prepare.outputs.build_number }}"
+
+      - name: Decode optional Windows code-signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGN_PFX_BASE64)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "folio_windows_cert.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($env:WINDOWS_SIGN_PFX_BASE64 -replace '\s', '')))
+            Add-Content -Path $env:GITHUB_ENV -Value "WINDOWS_SIGN_PFX_PATH=$pfxPath"
+          } else {
+            Write-Host "WINDOWS_SIGN_PFX_BASE64 secret not set; packaging unsigned Windows binaries."
+          }
+
+      - name: Package Windows portable ZIP and Inno Setup installer
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          $version = "${{ needs.prepare.outputs.version_name }}"
+          & .\packaging\windows\build_windows_release.ps1 -SkipBuild -RequireInstaller
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Copy-Item -Path "dist/windows/FolioAgent-${version}-windows-x64-portable.zip" `
+            -Destination "dist/FolioAgent-v${version}-windows-x64-portable.zip" -Force
+          Copy-Item -Path "dist/windows/FolioAgent-${version}-windows-x64-setup.exe" `
+            -Destination "dist/FolioAgent-v${version}-windows-x64-setup.exe" -Force
+
+      - name: Check optional SignPath configuration
+        id: check-signpath
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGN_PFX_BASE64)) {
+            Write-Host "Using PFX certificate signing; skipping SignPath."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=false"
+          } elseif ($env:REF_TYPE -ne "tag") {
+            Write-Host "Not a version tag build; skipping SignPath signing."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=false"
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN) -and -not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORGANIZATION_ID)) {
+            Write-Host "SignPath configured; will submit Windows installer for signing."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=true"
+          } else {
+            Write-Host "SignPath secrets not configured; leaving Windows installer unsigned."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=false"
+          }
+
+      - name: Upload unsigned Windows installer for SignPath
+        id: upload-unsigned-windows-installer
+        if: steps.check-signpath.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-unsigned-setup
+          path: dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-windows-x64-setup.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign Windows installer via SignPath
+        if: steps.check-signpath.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'folio-agent' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned-windows-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist-signed
+
+      - name: Replace installer with SignPath-signed executable
+        if: steps.check-signpath.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version_name }}"
+          $signedExe = Join-Path "dist-signed" "FolioAgent-v${version}-windows-x64-setup.exe"
+          if (-not (Test-Path $signedExe)) {
+            $candidate = Get-ChildItem -Path "dist-signed" -Filter "*.exe" -Recurse | Select-Object -First 1
+            if (-not $candidate) {
+              throw "SignPath completed but no signed .exe was found in dist-signed."
+            }
+            $signedExe = $candidate.FullName
+          }
+          Copy-Item -Path $signedExe -Destination "dist/FolioAgent-v${version}-windows-x64-setup.exe" -Force
+          Write-Host "Replaced Windows installer with SignPath-signed binary: $signedExe"
+
+      - name: Clean up temporary Windows signing certificate
+        if: always() && env.WINDOWS_SIGN_PFX_PATH != ''
+        shell: pwsh
+        run: |
+          if (Test-Path $env:WINDOWS_SIGN_PFX_PATH) {
+            Remove-Item -Path $env:WINDOWS_SIGN_PFX_PATH -Force
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-windows-x64-portable.zip
+            dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-windows-x64-setup.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android (APK)
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 45
+    steps:
+      - name: Free disk space
+        if: ${{ !env.ACT }}
+        run: |
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/share/swift \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/miniconda \
+            /usr/local/share/powershell \
+            /opt/az \
+            /usr/local/aws-cli \
+            /usr/local/aws-sam-cli
+          sudo systemctl stop docker docker.socket containerd || true
+          sudo rm -rf /var/lib/docker /var/lib/containerd
+          sudo apt-get clean
+          df -h /
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Configure Gradle for CI runner
+        run: |
+          sed -i '/^org\.gradle\.java\.home=/d; /^org\.gradle\.offline=/d' android/gradle.properties
+
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -z "$ANDROID_KEY_ALIAS" ] && missing+=("ANDROID_KEY_ALIAS")
+          [ -z "$ANDROID_KEY_PASSWORD" ] && missing+=("ANDROID_KEY_PASSWORD")
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required Android signing secrets: ${missing[*]}"
+            exit 1
+          fi
+
+          keystore_path="${RUNNER_TEMP}/folioagent-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore_path"
+          chmod 600 "$keystore_path"
+
+          # Verify keystore integrity, store password, and key alias before building
+          keytool -list -keystore "$keystore_path" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+          python3 - "$keystore_path" <<'PY'
+          import os
+          import sys
+
+          def escape_prop(val: str) -> str:
+              return val.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+
+          keystore_path = sys.argv[1]
+          lines = [
+              f"storeFile={escape_prop(keystore_path)}",
+              f"storePassword={escape_prop(os.environ['ANDROID_KEYSTORE_PASSWORD'])}",
+              f"keyAlias={escape_prop(os.environ['ANDROID_KEY_ALIAS'])}",
+              f"keyPassword={escape_prop(os.environ['ANDROID_KEY_PASSWORD'])}",
+          ]
+          with open("android/key.properties", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          os.chmod("android/key.properties", 0o600)
+          PY
+
+      - name: Setup Rust toolchain (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build & audit embedded Rust compute engine (Android ABIs)
+        run: |
+          set -euo pipefail
+          ndk_home="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [ -z "$ndk_home" ]; then
+            sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            if [ -d "${sdk_root}/ndk" ]; then
+              ndk_home="$(find "${sdk_root}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+            fi
+          fi
+          if [ -z "$ndk_home" ] || [ ! -d "$ndk_home" ]; then
+            echo "::error::Android NDK not found for cargo-ndk build."
+            exit 1
+          fi
+          export ANDROID_NDK_HOME="$ndk_home"
+          echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+
+          jnilibs_dir="android/app/src/main/jniLibs"
+          mkdir -p "$jnilibs_dir"
+          (
+            cd rust
+            RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+              cargo ndk \
+              -t arm64-v8a -t armeabi-v7a -t x86_64 \
+              -o "../${jnilibs_dir}" \
+              build --release -p folio_ffi
+          )
+
+          toolchain_bin="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          llvm_objdump="${toolchain_bin}/llvm-objdump"
+          llvm_nm="${toolchain_bin}/llvm-nm"
+          [ -x "$llvm_objdump" ] || llvm_objdump="$(command -v llvm-objdump || true)"
+          [ -x "$llvm_nm" ] || llvm_nm="$(command -v llvm-nm || command -v nm || true)"
+          if [ -z "$llvm_objdump" ] || [ ! -x "$llvm_objdump" ]; then
+            echo "::error::llvm-objdump not found; cannot verify Android 16 KB ELF page alignment."
+            exit 1
+          fi
+          if [ -z "$llvm_nm" ] || [ ! -x "$llvm_nm" ]; then
+            echo "::error::llvm-nm/nm not found; cannot verify Android symbol isolation."
+            exit 1
+          fi
+
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so_path="${jnilibs_dir}/${abi}/libfolio_rust.so"
+            if [ ! -s "$so_path" ]; then
+              echo "::error::Missing Android Rust library at ${so_path}"
+              exit 1
+            fi
+            if ! "$llvm_objdump" -p "$so_path" | grep -E 'LOAD.*align 2\*\*14' >/dev/null; then
+              echo "::error::${so_path} is not 16 KB ELF page-aligned (expected align 2**14)."
+              "$llvm_objdump" -p "$so_path" | grep LOAD >&2 || true
+              exit 1
+            fi
+            syms="$("$llvm_nm" -D --defined-only "$so_path" | awk 'NF >= 3 {print $3}')"
+            if ! printf '%s\n' "$syms" | grep -qx 'folio_rust_ping'; then
+              echo "::error::${so_path} is missing required symbol folio_rust_ping"
+              exit 1
+            fi
+            unexpected="$(printf '%s\n' "$syms" | grep -v '^folio_rust_' || true)"
+            if [ -n "$unexpected" ]; then
+              echo "::error::${so_path} exported non-folio_rust_* symbols:"
+              printf '%s\n' "$unexpected"
+              exit 1
+            fi
+            echo "Verified ${abi}/libfolio_rust.so (16 KB aligned, folio_rust_* symbol isolated)."
+          done
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Android split APKs
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare.outputs.version_name }}"
+          build_number="${{ needs.prepare.outputs.build_number }}"
+
+          flutter build apk --release --split-per-abi \
+            --build-name="$version" \
+            --build-number="$build_number"
+
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            dst="dist/FolioAgent-v${version}-android-${abi}.apk"
+            cp "$src" "$dst"
+            if ! unzip -Z1 "$dst" | grep -x "lib/${abi}/libfolio_rust.so" >/dev/null; then
+              echo "::error::APK ${dst} is missing lib/${abi}/libfolio_rust.so"
+              exit 1
+            fi
+          done
+          rm -f build/app/outputs/flutter-apk/*.apk
+
+      - name: Build Android universal APK
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare.outputs.version_name }}"
+          build_number="${{ needs.prepare.outputs.build_number }}"
+
+          flutter build apk --release \
+            --build-name="$version" \
+            --build-number="$build_number"
+
+          universal_apk="dist/FolioAgent-v${version}-android-universal.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$universal_apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if ! unzip -Z1 "$universal_apk" | grep -x "lib/${abi}/libfolio_rust.so" >/dev/null; then
+              echo "::error::Universal APK ${universal_apk} is missing lib/${abi}/libfolio_rust.so"
+              exit 1
+            fi
+          done
+          rm -f build/app/outputs/flutter-apk/*.apk
+
+      - name: Build Android FOSS APKs (F-Droid / IzzyOnDroid)
+        env:
+          FOLIO_FOSS: "1"
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare.outputs.version_name }}"
+          build_number="${{ needs.prepare.outputs.build_number }}"
+
+          flutter build apk --release --split-per-abi \
+            --build-name="$version" \
+            --build-number="$build_number"
+
+          foss_arm64="dist/FolioAgent-v${version}-android-foss-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$foss_arm64"
+          if ! unzip -Z1 "$foss_arm64" | grep -x "lib/arm64-v8a/libfolio_rust.so" >/dev/null; then
+            echo "::error::FOSS APK ${foss_arm64} is missing lib/arm64-v8a/libfolio_rust.so"
+            exit 1
+          fi
+          if unzip -Z1 "$foss_arm64" | grep -i 'mlkit\|gms' >/dev/null; then
+            echo "::error::FOSS APK ${foss_arm64} unexpectedly contains ML Kit / GMS assets"
+            exit 1
+          fi
+          rm -f build/app/outputs/flutter-apk/*.apk
+
+          flutter build apk --release \
+            --build-name="$version" \
+            --build-number="$build_number"
+
+          foss_universal="dist/FolioAgent-v${version}-android-foss-universal.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$foss_universal"
+          if unzip -Z1 "$foss_universal" | grep -i 'mlkit\|gms' >/dev/null; then
+            echo "::error::FOSS universal APK ${foss_universal} unexpectedly contains ML Kit / GMS assets"
+            exit 1
+          fi
+
+      - name: Clean up Android signing material
+        if: always()
+        run: |
+          rm -f android/key.properties "${RUNNER_TEMP}/folioagent-release.jks"
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/*.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (Universal arm64 + x64)
+    needs: prepare
+    # On v* tag pushes, .github/workflows/apple-release.yml handles macOS & iOS in parallel.
+    if: github.ref_type != 'tag'
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (macOS universal targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable macOS desktop & install dependencies
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+
+      - name: Import optional macOS Developer ID certificate
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MACOS_CERTIFICATE_BASE64" ] && [ -n "$MACOS_SIGN_IDENTITY" ]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/folio_macos_signing.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+            CERT_PATH="${RUNNER_TEMP}/folio_macos_cert.p12"
+            printf '%s' "$MACOS_CERTIFICATE_BASE64" | tr -d '[:space:]' | base64 --decode > "$CERT_PATH"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            echo "MACOS_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
+          else
+            echo "MACOS_CERTIFICATE_BASE64 / MACOS_SIGN_IDENTITY not configured; building ad-hoc signed universal macOS release."
+          fi
+
+      - name: Build, audit & package universal macOS DMG + ZIP
+        env:
+          FOLIO_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          FOLIO_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          chmod +x packaging/macos/build_macos_release.sh
+          ./packaging/macos/build_macos_release.sh
+          mkdir -p dist
+          cp "dist/macos/FolioAgent-v${FOLIO_VERSION_NAME}-macos-universal.dmg" dist/
+          cp "dist/macos/FolioAgent-v${FOLIO_VERSION_NAME}-macos-universal.zip" dist/
+
+      - name: Clean up temporary macOS signing keychain
+        if: always() && env.MACOS_KEYCHAIN_PATH != ''
+        run: |
+          security delete-keychain "$MACOS_KEYCHAIN_PATH" || true
+          rm -f "${RUNNER_TEMP}/folio_macos_cert.p12"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-macos-universal.dmg
+            dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-macos-universal.zip
+          retention-days: 7
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS / iPadOS (arm64 IPA)
+    needs: prepare
+    # On v* tag pushes, .github/workflows/apple-release.yml handles macOS & iOS in parallel.
+    if: github.ref_type != 'tag'
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (iOS targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Configure optional iOS signing certificate & provisioning profile
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_EXPORT_OPTIONS_PLIST_BASE64: ${{ secrets.IOS_EXPORT_OPTIONS_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$IOS_CERTIFICATE_BASE64" ] && [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ] && [ -n "$IOS_EXPORT_OPTIONS_PLIST_BASE64" ]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/folio_ios_signing.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+            CERT_PATH="${RUNNER_TEMP}/folio_ios_cert.p12"
+            PP_DIR="${HOME}/Library/MobileDevice/Provisioning Profiles"
+            mkdir -p "$PP_DIR"
+            printf '%s' "$IOS_CERTIFICATE_BASE64" | tr -d '[:space:]' | base64 --decode > "$CERT_PATH"
+            printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | tr -d '[:space:]' | base64 --decode > "${PP_DIR}/folioagent.mobileprovision"
+            printf '%s' "$IOS_EXPORT_OPTIONS_PLIST_BASE64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/ExportOptions.plist"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            echo "IOS_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
+            echo "IOS_EXPORT_OPTIONS_PLIST=${RUNNER_TEMP}/ExportOptions.plist" >> "$GITHUB_ENV"
+          else
+            echo "iOS signing secrets not configured; packaging unsigned .ipa with embedded folio_rust.xcframework."
+          fi
+
+      - name: Build folio_rust.xcframework & iOS IPA
+        env:
+          FOLIO_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          FOLIO_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          chmod +x packaging/ios/build_ios_release.sh
+          ./packaging/ios/build_ios_release.sh
+          mkdir -p dist
+          cp dist/ios/FolioAgent-v"${FOLIO_VERSION_NAME}"-ios-arm64*.ipa dist/
+
+      - name: Clean up temporary iOS signing material
+        if: always() && env.IOS_KEYCHAIN_PATH != ''
+        run: |
+          security delete-keychain "$IOS_KEYCHAIN_PATH" || true
+          rm -f "${RUNNER_TEMP}/folio_ios_cert.p12" "${RUNNER_TEMP}/ExportOptions.plist"
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-ios-arm64*.ipa
+          retention-days: 7
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs:
+      - prepare
+      - build-linux
+      - build-windows
+      - build-android
+      - build-macos
+      - build-ios
+    if: >-
+      !failure() && !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.build-linux.result == 'success' &&
+      needs.build-windows.result == 'success' &&
+      needs.build-android.result == 'success' &&
+      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') &&
+      (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        if: ${{ !env.ACT }}
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate / merge SHA-256 checksums and publish GitHub Release
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum * > ../new-sums.txt)
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            if gh release download "$TAG" --repo "$REPO" --pattern "SHA256SUMS.txt" --dir . 2>/dev/null; then
+              python3 -c '
+          from pathlib import Path
+          entries = {}
+          for src in ("SHA256SUMS.txt", "new-sums.txt"):
+              p = Path(src)
+              if not p.exists():
+                  continue
+              for line in p.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split(None, 1)
+                  if len(parts) == 2:
+                      entries[parts[1].lstrip("*")] = parts[0]
+          merged = "\n".join(f"{entries[name]}  {name}" for name in sorted(entries)) + "\n"
+          Path("dist/SHA256SUMS.txt").write_text(merged, encoding="utf-8")
+          '
+            else
+              cp new-sums.txt dist/SHA256SUMS.txt
+            fi
+
+            gh release upload "$TAG" dist/* \
+              --repo "$REPO" \
+              --clobber
+          else
+            cp new-sums.txt dist/SHA256SUMS.txt
+
+            cat > release-footer.md <<EOF
+
+          ### Platform Installation Notes
+
+          - **Linux:** Use \`FolioAgent-v${VERSION}-linux-x86_64.AppImage\` (portable, \`chmod +x\`), \`folio-agent_${VERSION}_amd64.deb\` (\`sudo apt install ./folio-agent_${VERSION}_amd64.deb\`), or \`FolioAgent-v${VERSION}-linux-x64.tar.gz\`.
+          - **Windows:** Run \`FolioAgent-v${VERSION}-windows-x64-setup.exe\` or extract \`FolioAgent-v${VERSION}-windows-x64-portable.zip\`.
+          - **Android:** Install \`FolioAgent-v${VERSION}-android-arm64-v8a.apk\` (or \`-android-foss-arm64-v8a.apk\` for F-Droid/IzzyOnDroid FOSS builds without Google ML Kit).
+          - **macOS (no Apple Developer account required):** Open \`FolioAgent-v${VERSION}-macos-universal.dmg\`, drag **FolioAgent.app** into **Applications**, and if Gatekeeper blocks it on first launch go to **System Settings → Privacy & Security → Open Anyway**.
+          - **iOS / iPadOS (sideloading):** Download \`FolioAgent-v${VERSION}-ios-arm64-unsigned.ipa\`, install using [AltStore Classic](https://altstore.io), [SideStore](https://sidestore.io), or [Sideloadly](https://sideloadly.io) with a free Apple account, enable Developer Mode and trust the developer profile, and refresh every 7 days.
+          EOF
+
+            gh release create "$TAG" dist/* \
+              --repo "$REPO" \
+              --title "FolioAgent v${VERSION} (build ${BUILD_NUMBER})" \
+              --target "${{ github.sha }}" \
+              --generate-notes \
+              --notes-file release-footer.md
+          fi
+          cat dist/SHA256SUMS.txt
+
+  publish-aur:
+    name: Publish AUR (folio-agent-bin)
+    needs:
+      - prepare
+      - release
+    if: github.ref_type == 'tag' && !contains(needs.prepare.outputs.tag_name, '-build.')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aur-release.yml
+    with:
+      tag_name: ${{ needs.prepare.outputs.tag_name }}
+    secrets: inherit
+
+  publish-apt:
+    name: Publish APT Repository (GitHub Pages)
+    needs:
+      - prepare
+      - release
+    if: github.ref_type == 'tag' && !contains(needs.prepare.outputs.tag_name, '-build.')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/apt-release.yml
+    with:
+      tag_name: ${{ needs.prepare.outputs.tag_name }}
+    secrets: inherit
