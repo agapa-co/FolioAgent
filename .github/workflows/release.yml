@@ -2,8 +2,6 @@ name: Build & Release
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -893,7 +891,12 @@ jobs:
     needs:
       - prepare
       - release
-    if: github.ref_type == 'tag' && !contains(needs.prepare.outputs.tag_name, '-build.')
+    if: >-
+      !failure() && !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.release.result == 'success' &&
+      github.ref_type == 'tag' &&
+      !contains(needs.prepare.outputs.tag_name, '-build.')
     permissions:
       contents: read
     uses: ./.github/workflows/aur-release.yml
@@ -906,7 +909,12 @@ jobs:
     needs:
       - prepare
       - release
-    if: github.ref_type == 'tag' && !contains(needs.prepare.outputs.tag_name, '-build.')
+    if: >-
+      !failure() && !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.release.result == 'success' &&
+      github.ref_type == 'tag' &&
+      !contains(needs.prepare.outputs.tag_name, '-build.')
     permissions:
       contents: read
       pages: write
