@@ -21,6 +21,8 @@ Search, annotate, connect, and chat with your local documents across **Linux**, 
 [Contributing](#contributing) •
 [Support & Donate](#support--donations)
 
+**English** | [فارسی](README.fa.md)
+
 </div>
 
 ---
