@@ -79,6 +79,42 @@ for pattern in libflutter_linux_gtk libsqlite3 libonnxruntime libpdfium; do
   fi
 done
 
+if ! command -v readelf >/dev/null 2>&1; then
+  echo "ERROR: 'readelf' is required to verify ELF RUNPATH isolation." >&2
+  exit 1
+fi
+if ! command -v ldd >/dev/null 2>&1; then
+  echo "ERROR: 'ldd' is required to verify shared library resolution." >&2
+  exit 1
+fi
+
+for plugin_so in "${BUNDLE_DIR}"/lib/*_plugin.so; do
+  [[ -e "${plugin_so}" ]] || continue
+  runpath="$(readelf -d "${plugin_so}" | awk '/RPATH|RUNPATH/ {print}')"
+  if [[ -z "${runpath}" ]] || ! printf '%s\n' "${runpath}" | grep -F '[$ORIGIN]' >/dev/null; then
+    echo "ERROR: ${plugin_so} must have RUNPATH [\$ORIGIN], got: ${runpath:-<none>}" >&2
+    exit 1
+  fi
+  if printf '%s\n' "${runpath}" | grep -F "${ROOT_DIR}" >/dev/null; then
+    echo "ERROR: ${plugin_so} leaks build-tree path in RUNPATH: ${runpath}" >&2
+    exit 1
+  fi
+done
+
+LDD_OUTPUT="$(ldd "${BUNDLE_DIR}/folio_agent")"
+if printf '%s\n' "${LDD_OUTPUT}" | grep -F 'not found' >/dev/null; then
+  echo "ERROR: ${BUNDLE_DIR}/folio_agent has unresolved shared libraries:" >&2
+  printf '%s\n' "${LDD_OUTPUT}" | grep -F 'not found' >&2
+  exit 1
+fi
+LEAKED_DEPS="$(printf '%s\n' "${LDD_OUTPUT}" | grep -F "${ROOT_DIR}" | grep -vF "${BUNDLE_DIR}/lib/" || true)"
+if [[ -n "${LEAKED_DEPS}" ]]; then
+  echo "ERROR: ${BUNDLE_DIR}/folio_agent resolved shared libraries from outside bundle/lib:" >&2
+  echo "${LEAKED_DEPS}" >&2
+  exit 1
+fi
+echo "[FolioAgent] Verified ELF RUNPATH isolation and bundle library resolution."
+
 RUST_SO_PATH="${BUNDLE_DIR}/lib/libfolio_rust.so"
 if [[ ! -s "${RUST_SO_PATH}" ]]; then
   echo "ERROR: Required embedded Rust engine missing at ${RUST_SO_PATH}" >&2

@@ -121,6 +121,24 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/app_icon.png"
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# Install Flutter plugin shared libraries as CMake targets rather than raw
+# files so CMake rewrites their build-tree RUNPATH to $ORIGIN on install.
+# Because glibc's DT_RUNPATH is not transitive from folio_agent to plugins,
+# plugins (such as libflutter_onnxruntime_plugin.so -> libonnxruntime.so.1)
+# must resolve sibling libraries from $ORIGIN rather than leaked build paths.
+foreach(plugin ${FLUTTER_PLUGIN_LIST})
+  if(TARGET ${plugin}_plugin)
+    set_target_properties(${plugin}_plugin PROPERTIES
+      INSTALL_RPATH "$ORIGIN"
+      INSTALL_RPATH_USE_LINK_PATH FALSE
+    )
+    list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES "$<TARGET_FILE:${plugin}_plugin>")
+    install(TARGETS ${plugin}_plugin
+      LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+      COMPONENT Runtime)
+  endif()
+endforeach()
+
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
   install(FILES "${bundled_library}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
