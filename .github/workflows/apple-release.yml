@@ -28,7 +28,7 @@ jobs:
       tag_name: ${{ steps.meta.outputs.tag_name }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve version and release tag
         id: meta
@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust toolchain (macOS universal targets)
         uses: dtolnay/rust-toolchain@stable
@@ -135,7 +135,7 @@ jobs:
           rm -f "${RUNNER_TEMP}/folio_macos_cert.p12"
 
       - name: Upload macOS build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: apple-release-macos
           path: |
@@ -151,7 +151,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust toolchain (iOS targets)
         uses: dtolnay/rust-toolchain@stable
@@ -218,7 +218,7 @@ jobs:
           rm -f "${RUNNER_TEMP}/folio_ios_cert.p12" "${RUNNER_TEMP}/ExportOptions.plist"
 
       - name: Upload iOS build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: apple-release-ios
           path: dist-apple/FolioAgent-v${{ needs.prepare.outputs.version_name }}-ios-arm64*.ipa
@@ -237,7 +237,7 @@ jobs:
     steps:
       - name: Download Apple build artifacts
         if: ${{ !env.ACT }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist-apple
           merge-multiple: true

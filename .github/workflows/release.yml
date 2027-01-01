@@ -23,7 +23,7 @@ jobs:
       tag_name: ${{ steps.meta.outputs.tag_name }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Extract version from pubspec.yaml
         id: meta
@@ -80,7 +80,7 @@ jobs:
           df -h /
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux build dependencies
         run: |
@@ -179,7 +179,7 @@ jobs:
           cp "dist/linux/folio-agent_${version}_amd64.deb" dist/
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: |
@@ -197,7 +197,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -306,7 +306,7 @@ jobs:
       - name: Upload unsigned Windows installer for SignPath
         id: upload-unsigned-windows-installer
         if: steps.check-signpath.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows-unsigned-setup
           path: dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-windows-x64-setup.exe
@@ -350,7 +350,7 @@ jobs:
           }
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -388,10 +388,10 @@ jobs:
           df -h /
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -626,7 +626,7 @@ jobs:
           rm -f android/key.properties "${RUNNER_TEMP}/folioagent-release.jks"
 
       - name: Upload Android artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: dist/*.apk
@@ -643,7 +643,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust toolchain (macOS universal targets)
         uses: dtolnay/rust-toolchain@stable
@@ -711,7 +711,7 @@ jobs:
           rm -f "${RUNNER_TEMP}/folio_macos_cert.p12"
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -730,7 +730,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust toolchain (iOS targets)
         uses: dtolnay/rust-toolchain@stable
@@ -797,7 +797,7 @@ jobs:
           rm -f "${RUNNER_TEMP}/folio_ios_cert.p12" "${RUNNER_TEMP}/ExportOptions.plist"
 
       - name: Upload iOS artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-ios
           path: dist/FolioAgent-v${{ needs.prepare.outputs.version_name }}-ios-arm64*.ipa
@@ -827,7 +827,7 @@ jobs:
     steps:
       - name: Download build artifacts
         if: ${{ !env.ACT }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
