@@ -46,7 +46,29 @@ Builds:
       - FOLIO_FOSS=1 flutter build apk --release --split-per-abi --target-platform android-arm64 --no-pub
     ndk: r27c
 
+  - versionName: 1.0.1
+    versionCode: 21
+    commit: v1.0.1
+    output: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+    srclibs:
+      - flutter@3.41.0
+    rm:
+      - dist
+    prebuild:
+      - export PATH="$$flutter$$/bin:$PATH"
+      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+      - export PATH="$HOME/.cargo/bin:$PATH"
+      - rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - cargo install cargo-ndk --locked
+      - (cd rust && RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release -p folio_ffi)
+      - flutter config --no-analytics
+      - flutter pub get
+    build:
+      - export PATH="$$flutter$$/bin:$PATH"
+      - FOLIO_FOSS=1 flutter build apk --release --split-per-abi --target-platform android-arm64 --no-pub
+    ndk: r27c
+
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-CurrentVersion: 1.0.0
-CurrentVersionCode: 20
+CurrentVersion: 1.0.1
+CurrentVersionCode: 21
