@@ -40,6 +40,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode.toInteger()
         versionName = flutter.versionName
+        // Strip unused AndroidX / Play Services translation strings from resources.arsc.
+        resourceConfigurations += ["en", "fa"]
     }
 
     dependenciesInfo {
@@ -59,8 +61,19 @@ android {
 
     packaging {
         jniLibs {
-            // LiteRT-LM NPU dispatch and llama.cpp Hexagon HTP require extracted native .so libraries.
+            // Compress .so libraries inside the APK (extract at install time). Required by
+            // LiteRT-LM NPU dispatch and llama.cpp Hexagon HTP, and cuts arm64-v8a APK size by ~115 MB.
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += [
+                "DebugProbesKt.bin",
+                "kotlin/**",
+                "kotlin-tooling-metadata.json",
+                "META-INF/*.kotlin_module",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+            ]
         }
     }
 

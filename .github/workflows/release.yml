@@ -488,7 +488,7 @@ jobs:
               cargo ndk \
               -t arm64-v8a -t armeabi-v7a -t x86_64 \
               -o "../${jnilibs_dir}" \
-              build --release -p folio_ffi
+              build --profile release-android -p folio_ffi
           )
 
           toolchain_bin="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -546,6 +546,7 @@ jobs:
           build_number="${{ needs.prepare.outputs.build_number }}"
 
           flutter build apk --release --split-per-abi \
+            --obfuscate --split-debug-info=build/app/outputs/symbols \
             --build-name="$version" \
             --build-number="$build_number"
 
@@ -568,6 +569,7 @@ jobs:
           build_number="${{ needs.prepare.outputs.build_number }}"
 
           flutter build apk --release \
+            --obfuscate --split-debug-info=build/app/outputs/symbols \
             --build-name="$version" \
             --build-number="$build_number"
 
@@ -590,6 +592,7 @@ jobs:
           build_number="${{ needs.prepare.outputs.build_number }}"
 
           flutter build apk --release --split-per-abi \
+            --obfuscate --split-debug-info=build/app/outputs/symbols \
             --build-name="$version" \
             --build-number="$build_number"
 
@@ -606,6 +609,7 @@ jobs:
           rm -f build/app/outputs/flutter-apk/*.apk
 
           flutter build apk --release \
+            --obfuscate --split-debug-info=build/app/outputs/symbols \
             --build-name="$version" \
             --build-number="$build_number"
 

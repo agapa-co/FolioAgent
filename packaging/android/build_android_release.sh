@@ -67,7 +67,7 @@ build_rust_android() {
         cargo ndk \
         -t arm64-v8a -t armeabi-v7a -t x86_64 \
         -o "${JNILIBS_DIR}" \
-        build --release -p folio_ffi
+        build --profile release-android -p folio_ffi
     )
   else
     # Direct NDK clang cross-compilation fallback when cargo-ndk is not installed.
@@ -90,9 +90,9 @@ build_rust_android() {
       env_var="CARGO_TARGET_$(echo "${target}" | tr '[:lower:]-' '[:upper:]_')_LINKER"
       echo "[FolioAgent] Building libfolio_rust.so for ${abi} (${target})..."
       env "${env_var}=${linker}" RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
-        cargo build --manifest-path "${ROOT_DIR}/rust/Cargo.toml" --release --target "${target}" -p folio_ffi
+        cargo build --manifest-path "${ROOT_DIR}/rust/Cargo.toml" --profile release-android --target "${target}" -p folio_ffi
       mkdir -p "${JNILIBS_DIR}/${abi}"
-      cp "${ROOT_DIR}/rust/target/${target}/release/libfolio_rust.so" "${JNILIBS_DIR}/${abi}/libfolio_rust.so"
+      cp "${ROOT_DIR}/rust/target/${target}/release-android/libfolio_rust.so" "${JNILIBS_DIR}/${abi}/libfolio_rust.so"
     done
   fi
 
@@ -142,7 +142,7 @@ if [[ "${FOSS_MODE}" -eq 1 ]]; then
 else
   echo "[FolioAgent] Building ABI-split release APKs..."
 fi
-flutter build apk --release --split-per-abi
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols
 for abi in arm64-v8a armeabi-v7a x86_64; do
   apk_src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
   if [[ ! -s "${apk_src}" ]]; then
@@ -168,7 +168,7 @@ done
 
 if [[ "${FOSS_MODE}" -eq 0 ]]; then
   echo "[FolioAgent] Building Play-ready Android App Bundle (.aab)..."
-  flutter build appbundle --release
+  flutter build appbundle --release --obfuscate --split-debug-info=build/app/outputs/symbols
   cp build/app/outputs/bundle/release/app-release.aab "${DIST_DIR}/FolioAgent-release.aab"
 fi
 
