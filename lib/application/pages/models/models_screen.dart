@@ -1762,7 +1762,7 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 10),
+                padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 8),
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -1817,12 +1817,11 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
                   isRecommendedTier: tier == recommendedTier,
                   installedIds: installedIds,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
               ],
             ],
           ),
         ],
-        const SizedBox(height: 2),
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
           child: Row(
@@ -2158,13 +2157,13 @@ class _OcrTierFilterChip extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 36, minWidth: 44),
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 7),
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (isRecommended) ...[
-                    Icon(Icons.auto_awesome_rounded, size: 13, color: selected ? colors.primaryForeground : colors.primary),
-                    const SizedBox(width: 5),
+                    Icon(Icons.auto_awesome_rounded, size: AppIconSize.inline, color: selected ? colors.primaryForeground : colors.primary),
+                    const SizedBox(width: 4),
                   ],
                   Text(
                     label,
@@ -2378,7 +2377,7 @@ class _CompactOcrPackRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               if (isInstalled)
                 const StatusPill(label: 'Installed', icon: Icons.check_circle_rounded, tone: StatusPillTone.success)
               else if (isDownloading) ...[
