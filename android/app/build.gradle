@@ -91,6 +91,18 @@ flutter {
     source = "../.."
 }
 
+// Ensure --split-per-abi APKs keep the exact versionCode (no +1000/+2000/+4000
+// ABI offset) across both newer Flutter SDKs and older SDKs without
+// `force-version-code-ignoring-abi`.
+androidComponents {
+    def exactVersionCode = flutter.versionCode.toInteger()
+    onVariants(selector().all()) { variant ->
+        variant.outputs.each { output ->
+            output.versionCode.set(exactVersionCode)
+        }
+    }
+}
+
 dependencies {
     implementation "androidx.core:core-ktx:1.15.0"
     implementation "androidx.work:work-runtime-ktx:2.10.0"
