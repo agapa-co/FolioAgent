@@ -24,7 +24,8 @@ sudo apt install ./folio-agent_1.0.0_amd64.deb
 
 ### Required Setup
 1. In GitHub **Settings → Pages**, set **Source** to **GitHub Actions**.
-2. Add the following secret(s) (in Repository secrets or the `release` environment):
+2. In GitHub **Settings → Environments → `github-pages`** (not **Rules → Rulesets**), under **Deployment branches and tags**, click **Add deployment branch or tag rule**, select **Tag**, and add `v*` so version tag releases are allowed to deploy to GitHub Pages.
+3. Add the following secret(s) (in Repository secrets or the `release` environment):
    - `APT_GPG_PRIVATE_KEY` *(required)*: ASCII-armored GPG private key (`gpg --armor --export-secret-keys <KEY_ID>`).
    - `APT_GPG_PASSPHRASE` *(optional)*: Passphrase if the GPG key is passphrase-protected.
    - `APT_GPG_KEY_ID` *(optional)*: GPG key fingerprint (auto-detected from `APT_GPG_PRIVATE_KEY` if omitted).

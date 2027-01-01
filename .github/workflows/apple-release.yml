@@ -235,6 +235,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        if: ${{ !env.ACT }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Download Apple build artifacts
         if: ${{ !env.ACT }}
         uses: actions/download-artifact@v8
@@ -248,16 +254,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
           REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
 
           # Generate SHA-256 checksums for newly built Apple packages.
           (cd dist-apple && sha256sum * > ../apple-sums.txt)
 
-          # Merge with any existing SHA256SUMS.txt already attached to this release so
-          # cross-platform release uploads never overwrite Linux/Windows/Android hashes.
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+          merge_checksums() {
             if gh release download "$TAG" --repo "$REPO" --pattern "SHA256SUMS.txt" --dir . 2>/dev/null; then
               python3 -c '
           from pathlib import Path
@@ -276,47 +282,41 @@ jobs:
             else
               cp apple-sums.txt dist-apple/SHA256SUMS.txt
             fi
+          }
 
+          # Merge with any existing SHA256SUMS.txt already attached to this release so
+          # cross-platform release uploads never overwrite Linux/Windows/Android hashes.
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            merge_checksums
             gh release upload "$TAG" dist-apple/* --repo "$REPO" --clobber
           else
             cp apple-sums.txt dist-apple/SHA256SUMS.txt
 
-            cat > release-notes.md <<EOF
-          ## FolioAgent v${VERSION} — macOS & iOS
-
-          ### macOS Installation (No Apple Developer Account Required)
-
-          1. Download \`FolioAgent-v${VERSION}-macos-universal.dmg\` from the assets below.
-          2. Open the DMG file and drag **FolioAgent.app** into your **Applications** folder.
-          3. Launch **FolioAgent**.
-          4. If Gatekeeper blocks the unsigned/ad-hoc build on first launch, open **System Settings → Privacy & Security → Open Anyway** (provided you trust this release).
-
-          ### iOS / iPadOS Installation (Sideloading)
-
-          1. Download \`FolioAgent-v${VERSION}-ios-arm64-unsigned.ipa\` from the assets below.
-          2. Install a compatible sideloading tool:
-             - [AltStore Classic](https://altstore.io)
-             - [SideStore](https://sidestore.io)
-             - [Sideloadly](https://sideloadly.io)
-          3. Configure the tool using a free Apple account.
-          4. Import the downloaded IPA and install it.
-          5. Enable Developer Mode if required under **Settings → Privacy & Security → Developer Mode**.
-          6. Trust the developer profile under **Settings → General → VPN & Device Management**, if prompted.
-          7. Launch **FolioAgent**.
-          8. Refresh the application signing before the seven-day expiration (free Apple account limitation).
-
-          ### Verify Checksums
-
-          \`\`\`bash
-          sha256sum -c SHA256SUMS.txt --ignore-missing
-          \`\`\`
-          EOF
-
-            gh release create "$TAG" dist-apple/* \
+            python3 .github/scripts/generate_release_notes.py \
+              --tag "$TAG" \
+              --version "$VERSION" \
               --repo "$REPO" \
-              --title "FolioAgent v${VERSION}" \
-              --target "${{ github.sha }}" \
-              --notes-file release-notes.md
+              --target "$TARGET_SHA" \
+              --output release-notes.md
+
+            if [[ "$TAG" == *-build.* ]]; then
+              RELEASE_TITLE="FolioAgent v${VERSION} (build ${BUILD_NUMBER})"
+            else
+              RELEASE_TITLE="FolioAgent v${VERSION}"
+            fi
+
+            if ! gh release create "$TAG" dist-apple/* \
+              --repo "$REPO" \
+              --title "$RELEASE_TITLE" \
+              --target "$TARGET_SHA" \
+              --notes-file release-notes.md; then
+              if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+                merge_checksums
+                gh release upload "$TAG" dist-apple/* --repo "$REPO" --clobber
+              else
+                exit 1
+              fi
+            fi
           fi
 
           cat dist-apple/SHA256SUMS.txt
