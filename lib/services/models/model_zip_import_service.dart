@@ -196,9 +196,7 @@ class ModelZipImportService {
       }
 
       if (onnxFiles.isNotEmpty && tokenizerFiles.isEmpty) {
-        throw const ModelCompatibilityException(
-          'ONNX model ZIP is missing a tokenizer file (tokenizer.json or vocab.txt).',
-        );
+        throw const ModelCompatibilityException('ONNX model ZIP is missing a tokenizer file (tokenizer.json or vocab.txt).');
       }
 
       throw const ModelCompatibilityException(
@@ -613,9 +611,7 @@ class ModelZipImportService {
     onProgress?.call('Verifying SHA-256 checksum...');
     final modelSha = await _computeFileSha256(modelFile);
     if (manifest?.checksum != null && manifest!.checksum!.length == 64 && manifest.checksum != modelSha) {
-      throw ModelCompatibilityException(
-        'ONNX model failed SHA-256 verification. Expected ${manifest.checksum}, got $modelSha.',
-      );
+      throw ModelCompatibilityException('ONNX model failed SHA-256 verification. Expected ${manifest.checksum}, got $modelSha.');
     }
 
     final catalogMatch = _matchOnnxCatalog(manifestId: manifest?.id, sha256Hex: modelSha, zipFileName: zipFileName);
@@ -652,16 +648,15 @@ class ModelZipImportService {
     await _moveFile(tokFile, destTokFile);
 
     final totalSize = await destModelFile.length() + await destTokFile.length();
-    final inferredE5 = resolvedRole == ModelRole.embedding && (lowerZip.contains('e5') || (manifest?.name.toLowerCase().contains('e5') ?? false));
+    final inferredE5 =
+        resolvedRole == ModelRole.embedding && (lowerZip.contains('e5') || (manifest?.name.toLowerCase().contains('e5') ?? false));
     final inferredMiniLm = lowerZip.contains('minilm');
 
     final resolvedDims = resolvedRole == ModelRole.embedding
         ? (manifest?.embeddingDimensions ?? catalogMatch?.embeddingDimensions ?? inspection?.inferredOutputDimensions ?? 384)
         : null;
     final resolvedMaxSeq = manifest?.maxSequenceLength ?? catalogMatch?.maxSequenceLength ?? (inferredMiniLm ? 128 : 512);
-    final resolvedPooling = manifest != null
-        ? manifest.poolingStrategy
-        : (catalogMatch?.poolingStrategy ?? EmbeddingPoolingStrategy.mean);
+    final resolvedPooling = manifest != null ? manifest.poolingStrategy : (catalogMatch?.poolingStrategy ?? EmbeddingPoolingStrategy.mean);
     final resolvedQueryPrefix = manifest?.queryPrefix ?? catalogMatch?.queryPrefix ?? (inferredE5 ? 'query: ' : null);
     final resolvedPassagePrefix = manifest?.passagePrefix ?? catalogMatch?.passagePrefix ?? (inferredE5 ? 'passage: ' : null);
     final resolvedArch =
@@ -799,9 +794,7 @@ class ModelZipImportService {
     onProgress?.call('Verifying SHA-256 checksum...');
     final modelSha = await _computeFileSha256(modelFile);
     if (manifest?.checksum != null && manifest!.checksum!.length == 64 && manifest.checksum != modelSha) {
-      throw ModelCompatibilityException(
-        'Chat LLM model failed SHA-256 verification. Expected ${manifest.checksum}, got $modelSha.',
-      );
+      throw ModelCompatibilityException('Chat LLM model failed SHA-256 verification. Expected ${manifest.checksum}, got $modelSha.');
     }
 
     final catalogMatch = _matchChatLlmCatalog(manifestId: manifest?.id, sha256Hex: modelSha);
@@ -820,10 +813,9 @@ class ModelZipImportService {
     await _moveFile(modelFile, destFile);
     final size = await destFile.length();
 
-    final resolvedQuant = manifest?.quantization ??
-        (metadata.quantization != 'Unknown'
-            ? metadata.quantization
-            : (GgufFileType.inferFromFileName(baseName) ?? format.displayLabel));
+    final resolvedQuant =
+        manifest?.quantization ??
+        (metadata.quantization != 'Unknown' ? metadata.quantization : (GgufFileType.inferFromFileName(baseName) ?? format.displayLabel));
     final resolvedName = manifest?.name.trim().isNotEmpty == true
         ? manifest!.name.trim()
         : (catalogMatch?.name ?? metadata.modelName ?? _cleanZipDisplayName(zipFileName));

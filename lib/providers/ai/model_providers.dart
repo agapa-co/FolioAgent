@@ -815,12 +815,7 @@ class ModelManagerController extends Notifier<ModelRole> {
             preferredRole: preferredRole,
             setAsActive: setAsActive,
             onProgress: (stage, {processedBytes, totalBytes}) {
-              progressNotifier.start(
-                role: initialRole,
-                title: fileName,
-                stageMessage: stage,
-                totalBytes: totalBytes ?? 0,
-              );
+              progressNotifier.start(role: initialRole, title: fileName, stageMessage: stage, totalBytes: totalBytes ?? 0);
               if (processedBytes != null && processedBytes > 0) {
                 progressNotifier.updateProgress(processedBytes, totalBytes: totalBytes);
               }
@@ -1059,9 +1054,7 @@ class ModelManagerController extends Notifier<ModelRole> {
         final tmpDir = await createAppTempDirectory('folio_export_ocria_');
         tempZipFile = File(p.join(tmpDir.path, '${baseName}_onnx.zip'));
         final manifestFile = File(p.join(tmpDir.path, ModelBundleManifest.fileName));
-        await manifestFile.writeAsString(
-          ModelBundleManifest.fromAsset(asset, modelFile: p.basename(modelFile.path)).toJsonString(),
-        );
+        await manifestFile.writeAsString(ModelBundleManifest.fromAsset(asset, modelFile: p.basename(modelFile.path)).toJsonString());
         final encoder = ZipFileEncoder();
         encoder.create(tempZipFile.path);
         await for (final entity in bundleDir.list()) {
@@ -1089,11 +1082,7 @@ class ModelManagerController extends Notifier<ModelRole> {
           tempZipFile = File(p.join(tmpDir.path, '${baseName}_onnx.zip'));
           final manifestFile = File(p.join(tmpDir.path, ModelBundleManifest.fileName));
           await manifestFile.writeAsString(
-            ModelBundleManifest.fromAsset(
-              asset,
-              modelFile: 'model.onnx',
-              tokenizerFile: p.basename(tokenizerFile.path),
-            ).toJsonString(),
+            ModelBundleManifest.fromAsset(asset, modelFile: 'model.onnx', tokenizerFile: p.basename(tokenizerFile.path)).toJsonString(),
           );
           final encoder = ZipFileEncoder();
           encoder.create(tempZipFile.path);

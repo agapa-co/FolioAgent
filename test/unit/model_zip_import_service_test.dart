@@ -92,11 +92,7 @@ void main() {
     final fs = const DesktopFileSystemAdapter();
     Future<Directory> storageRoot() async => Directory(p.join(tempDir.path, 'storage'));
 
-    embeddingManager = EmbeddingModelManager(
-      modelRepository: modelRepo,
-      fileSystem: fs,
-      storageRootProvider: storageRoot,
-    );
+    embeddingManager = EmbeddingModelManager(modelRepository: modelRepo, fileSystem: fs, storageRootProvider: storageRoot);
     ocriaManager = OcriaNanoModelManager(modelRepository: modelRepo, storageRootProvider: storageRoot);
     vlmOcrManager = VlmOcrModelManager(modelRepository: modelRepo, fileSystem: fs, storageRootProvider: storageRoot);
     ocrPackManager = OcrLanguagePackManager(modelRepository: modelRepo, fileSystem: fs, storageRootProvider: storageRoot);
@@ -193,10 +189,7 @@ void main() {
         'tokenizer.json': utf8.encode(_validTokenizerJson),
       });
 
-      final e5Asset = await zipService.importModelZip(
-        zipLocator: DocumentLocator.nativePath(e5Zip.path),
-        fileName: p.basename(e5Zip.path),
-      );
+      final e5Asset = await zipService.importModelZip(zipLocator: DocumentLocator.nativePath(e5Zip.path), fileName: p.basename(e5Zip.path));
       expect(e5Asset.role, ModelRole.embedding);
       expect(e5Asset.queryPrefix, 'query: ');
       expect(e5Asset.passagePrefix, 'passage: ');
@@ -250,10 +243,7 @@ void main() {
         'PaddleOCR-VL-1.8-GGUF-mmproj.gguf': mmprojBytes,
       });
 
-      final asset = await zipService.importModelZip(
-        zipLocator: DocumentLocator.nativePath(vlmZip.path),
-        fileName: p.basename(vlmZip.path),
-      );
+      final asset = await zipService.importModelZip(zipLocator: DocumentLocator.nativePath(vlmZip.path), fileName: p.basename(vlmZip.path));
 
       expect(asset.id, VlmOcrCatalog.paddleOcrVl18GgufId);
       expect(asset.role, ModelRole.ocr);
@@ -275,9 +265,7 @@ void main() {
 
     test('imports Chat LLM GGUF and Tesseract .traineddata packaged inside ZIPs and unwraps single wrapper folder', () async {
       final ggufBytes = Phase7GgufFixtureBuilder.buildGguf(blockCount: 6, contextLength: 4096);
-      final chatZip = _buildZip(zipSourceDir, 'my_chat_model.zip', {
-        'nested_folder/qwen_small.gguf': ggufBytes,
-      });
+      final chatZip = _buildZip(zipSourceDir, 'my_chat_model.zip', {'nested_folder/qwen_small.gguf': ggufBytes});
       final chatAsset = await zipService.importModelZip(
         zipLocator: DocumentLocator.nativePath(chatZip.path),
         fileName: p.basename(chatZip.path),
@@ -338,7 +326,11 @@ void main() {
         storageRootProvider: storageRoot,
         ocriaNanoModelManager: OcriaNanoModelManager(modelRepository: modelRepo, storageRootProvider: storageRoot),
         vlmOcrModelManager: VlmOcrModelManager(modelRepository: modelRepo, fileSystem: safAdapter, storageRootProvider: storageRoot),
-        ocrLanguagePackManager: OcrLanguagePackManager(modelRepository: modelRepo, fileSystem: safAdapter, storageRootProvider: storageRoot),
+        ocrLanguagePackManager: OcrLanguagePackManager(
+          modelRepository: modelRepo,
+          fileSystem: safAdapter,
+          storageRootProvider: storageRoot,
+        ),
         localLlmModelManager: LocalLlmModelManager(
           modelRepository: modelRepo,
           fileSystem: safAdapter,

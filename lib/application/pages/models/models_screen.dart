@@ -443,11 +443,7 @@ class ModelsScreen extends ConsumerWidget {
       for (final path in zipPaths) {
         final locator = DocumentLocator.nativePath(path);
         try {
-          final asset = await controller.importModelZip(
-            zipLocator: locator,
-            fileName: locator.displayLabel,
-            preferredRole: currentRole,
-          );
+          final asset = await controller.importModelZip(zipLocator: locator, fileName: locator.displayLabel, preferredRole: currentRole);
           showAppToast('Imported "${asset.name}" from ZIP bundle', type: ToastificationType.success);
         } on UserFacingException catch (e) {
           showAppToast(e.message, type: ToastificationType.error);
