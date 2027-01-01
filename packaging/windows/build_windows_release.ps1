@@ -21,6 +21,7 @@ param(
   [switch]$RequireInstaller,
   [switch]$SkipVcRedist,
   [string]$Version = "",
+  [string]$BuildNumber = "",
   [string]$SignPfxPath = $env:WINDOWS_SIGN_PFX_PATH,
   [string]$SignPfxPassword = $env:WINDOWS_SIGN_PFX_PASSWORD,
   [string]$TimestampUrl = "http://timestamp.digicert.com"
@@ -286,11 +287,22 @@ $versionInfo = Get-PubspecVersionInfo -PubspecPath (Join-Path $RepoRoot "pubspec
 if ([string]::IsNullOrWhiteSpace($Version)) {
   $Version = $versionInfo.Display
   $NumericVersion = $versionInfo.Numeric
+  if ($BuildNumber -match '^\d+$') {
+    $parts = @($NumericVersion -split '\.')
+    $NumericVersion = "$($parts[0]).$($parts[1]).$($parts[2]).$BuildNumber"
+  }
 } else {
   $core = ($Version -split '-', 2)[0]
   $nums = @($core -split '\.' | ForEach-Object { if ($_ -match '^\d+$') { $_ } else { "0" } })
-  while ($nums.Count -lt 4) { $nums += "0" }
-  $NumericVersion = "$($nums[0]).$($nums[1]).$($nums[2]).$($nums[3])"
+  while ($nums.Count -lt 3) { $nums += "0" }
+  $resolvedBuildNum = if ($BuildNumber -match '^\d+$') {
+    $BuildNumber
+  } elseif ($nums.Count -ge 4) {
+    $nums[3]
+  } else {
+    ($versionInfo.Numeric -split '\.')[-1]
+  }
+  $NumericVersion = "$($nums[0]).$($nums[1]).$($nums[2]).$resolvedBuildNum"
 }
 
 Write-Host "[FolioAgent] Packaging Windows x64 release v$Version (numeric $NumericVersion)..."
