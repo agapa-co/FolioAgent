@@ -263,14 +263,17 @@ void main() {
       await pumpUntil(tester, () => openedFolder != null);
       expect(openedFolder, p.join(tempDir.path, 'models'));
 
-      // Export ONNX embedding bundle via model overflow menu -> produces zip with model.onnx + tokenizer.json.
+      // Export ONNX embedding bundle via model overflow menu -> produces zip with model.onnx + tokenizer.json + manifest.
       await tester.tap(find.byKey(const Key('model_more_e1')));
       await settle(tester);
       await tester.tap(find.byKey(const Key('model_export_e1')));
       await pumpUntil(tester, () => exportedFiles.length == 1);
       expect(exportedFiles.first.suggestedName, 'E5_Small_onnx.zip');
       final zipArchive = ZipDecoder().decodeBytes(exportedFiles.first.bytes);
-      expect(zipArchive.files.map((f) => f.name), containsAll(['model.onnx', 'tokenizer.json']));
+      expect(zipArchive.files.map((f) => f.name), containsAll(['model.onnx', 'tokenizer.json', ModelBundleManifest.fileName]));
+
+      // Verify ModelsScreen exposes the Import .zip action button.
+      expect(find.byKey(const Key('models_import_zip_button')), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 5));
       await settle(tester);

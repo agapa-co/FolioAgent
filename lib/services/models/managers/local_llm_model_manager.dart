@@ -927,6 +927,14 @@ class LocalLlmModelManager implements IModelManager {
     return digest.toString().toLowerCase();
   }
 
+  /// Persists a hardware-appropriate default [LocalModelConfig] for [asset] when
+  /// none has been saved yet (used by local and ZIP model imports).
+  Future<void> ensureDefaultConfigForAsset({required ModelAsset asset, required GgufModelMetadata metadata}) async {
+    final storageRoot = await _storageRootProvider();
+    final hardware = await _hardwareDetector.detect(storagePath: storageRoot.path);
+    await _ensureDefaultConfigPersisted(asset: asset, metadata: metadata, hardware: hardware);
+  }
+
   Future<void> _ensureDefaultConfigPersisted({
     required ModelAsset asset,
     required GgufModelMetadata metadata,

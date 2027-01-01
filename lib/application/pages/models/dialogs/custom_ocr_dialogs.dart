@@ -55,12 +55,20 @@ enum _OcrCustomKind { vlmGguf, traineddata }
 /// Vision-Language GGUF bundle (`model.gguf` + `mmproj.gguf`) or a Tesseract
 /// `.traineddata` language pack.
 class ImportOcrModelDialog extends StatefulWidget {
-  const ImportOcrModelDialog({super.key, required this.filePicker, this.initialVlmModel, this.initialVlmMmproj, this.preferVlm = false});
+  const ImportOcrModelDialog({
+    super.key,
+    required this.filePicker,
+    this.initialVlmModel,
+    this.initialVlmMmproj,
+    this.preferVlm = false,
+    this.onImportZip,
+  });
 
   final IFilePicker filePicker;
   final PickedFile? initialVlmModel;
   final PickedFile? initialVlmMmproj;
   final bool preferVlm;
+  final VoidCallback? onImportZip;
 
   @override
   State<ImportOcrModelDialog> createState() => _ImportOcrModelDialogState();
@@ -174,6 +182,16 @@ class _ImportOcrModelDialogState extends State<ImportOcrModelDialog> {
             'Add your own offline OCR model — either a Tesseract .traineddata language pack or a Vision-Language GGUF model paired with its mmproj projector.',
             style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground),
           ),
+          if (widget.onImportZip != null) ...[
+            const SizedBox(height: 12),
+            ShadButton.outline(
+              key: const Key('import_ocr_from_zip_button'),
+              width: double.infinity,
+              leading: const Icon(Icons.folder_zip_rounded, size: AppIconSize.control),
+              onPressed: widget.onImportZip,
+              child: const Text('Import exported .zip bundle instead'),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [

@@ -242,6 +242,32 @@ class ModelsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _importModelZip(WidgetRef ref, {ModelRole? preferredRole}) async {
+    final filePicker = ref.read(filePickerProvider);
+    final picked = await filePicker.pickFile(
+      dialogTitle: 'Select exported model bundle (.zip)',
+      allowedTypes: const [
+        FileTypeFilter(
+          label: 'Exported Model Bundle (.zip)',
+          extensions: ['zip'],
+          mimeTypes: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
+        ),
+      ],
+    );
+    if (picked == null) return;
+
+    try {
+      final asset = await ref
+          .read(modelManagerControllerProvider.notifier)
+          .importModelZip(zipLocator: picked.locator, fileName: picked.displayName, preferredRole: preferredRole);
+      showAppToast('Imported "${asset.name}" from ZIP bundle', type: ToastificationType.success);
+    } on UserFacingException catch (e) {
+      showAppToast(e.message, type: ToastificationType.error);
+    } catch (e) {
+      showAppToast('Could not import model ZIP: $e', type: ToastificationType.error);
+    }
+  }
+
   Future<void> _copyModelsPath(String path) async {
     await Clipboard.setData(ClipboardData(text: path));
     showAppToast('Copied models folder path', type: ToastificationType.success);
@@ -269,11 +295,15 @@ class ModelsScreen extends ConsumerWidget {
     final initialRole = defaultRole == ModelRole.reranker ? ModelRole.reranker : ModelRole.embedding;
     final request = await showDialog<LocalOnnxImportRequest>(
       context: context,
-      builder: (_) => _ImportLocalOnnxDialog(
+      builder: (dialogContext) => _ImportLocalOnnxDialog(
         initialRole: initialRole,
         filePicker: filePicker,
         initialModelFile: initialModelFile,
         initialTokenizerFile: initialTokenizerFile,
+        onImportZip: () {
+          Navigator.of(dialogContext).pop();
+          unawaited(_importModelZip(ref, preferredRole: initialRole));
+        },
       ),
     );
     if (request == null) return;
@@ -316,11 +346,15 @@ class ModelsScreen extends ConsumerWidget {
     final controller = ref.read(modelManagerControllerProvider.notifier);
     final result = await showDialog<OcrModelImportResult>(
       context: context,
-      builder: (_) => ImportOcrModelDialog(
+      builder: (dialogContext) => ImportOcrModelDialog(
         filePicker: filePicker,
         initialVlmModel: initialVlmModel,
         initialVlmMmproj: initialVlmMmproj,
         preferVlm: preferVlm,
+        onImportZip: () {
+          Navigator.of(dialogContext).pop();
+          unawaited(_importModelZip(ref, preferredRole: ModelRole.ocr));
+        },
       ),
     );
     if (result == null) return;
@@ -374,6 +408,7 @@ class ModelsScreen extends ConsumerWidget {
   }
 
   Future<void> _handleDroppedModelPaths(BuildContext context, WidgetRef ref, List<String> paths) async {
+    final zipPaths = <String>[];
     final ggufPaths = <String>[];
     final onnxPaths = <String>[];
     final tokenizerPaths = <String>[];
@@ -381,7 +416,9 @@ class ModelsScreen extends ConsumerWidget {
 
     for (final raw in paths) {
       final lower = raw.toLowerCase();
-      if (lower.endsWith('.gguf') || lower.endsWith('.litertlm')) {
+      if (lower.endsWith('.zip')) {
+        zipPaths.add(raw);
+      } else if (lower.endsWith('.gguf') || lower.endsWith('.litertlm')) {
         ggufPaths.add(raw);
       } else if (lower.endsWith('.onnx')) {
         onnxPaths.add(raw);
@@ -392,15 +429,32 @@ class ModelsScreen extends ConsumerWidget {
       }
     }
 
-    if (ggufPaths.isEmpty && onnxPaths.isEmpty && trainedDataPaths.isEmpty) {
+    if (zipPaths.isEmpty && ggufPaths.isEmpty && onnxPaths.isEmpty && trainedDataPaths.isEmpty) {
       showAppToast(
-        'Drop .gguf / .litertlm (Chat LLM), .onnx (Embedding/Reranker), or .traineddata (OCR) files to import.',
+        'Drop .zip (exported model bundle), .gguf / .litertlm (Chat LLM), .onnx (Embedding/Reranker), or .traineddata (OCR) files to import.',
         type: ToastificationType.warning,
       );
       return;
     }
 
     final controller = ref.read(modelManagerControllerProvider.notifier);
+    if (zipPaths.isNotEmpty) {
+      final currentRole = ref.read(modelManagerControllerProvider);
+      for (final path in zipPaths) {
+        final locator = DocumentLocator.nativePath(path);
+        try {
+          final asset = await controller.importModelZip(
+            zipLocator: locator,
+            fileName: locator.displayLabel,
+            preferredRole: currentRole,
+          );
+          showAppToast('Imported "${asset.name}" from ZIP bundle', type: ToastificationType.success);
+        } on UserFacingException catch (e) {
+          showAppToast(e.message, type: ToastificationType.error);
+        }
+      }
+      return;
+    }
     if (trainedDataPaths.isNotEmpty) {
       controller.selectRoleTab(ModelRole.ocr);
       for (final path in trainedDataPaths) {
@@ -475,7 +529,13 @@ class ModelsScreen extends ConsumerWidget {
     final controller = ref.read(modelManagerControllerProvider.notifier);
     final request = await showDialog<LocalGgufImportRequest>(
       context: context,
-      builder: (_) => ImportLocalGgufDialog(filePicker: filePicker),
+      builder: (dialogContext) => ImportLocalGgufDialog(
+        filePicker: filePicker,
+        onImportZip: () {
+          Navigator.of(dialogContext).pop();
+          unawaited(_importModelZip(ref, preferredRole: ModelRole.chatLlm));
+        },
+      ),
     );
     if (request == null) return;
 
@@ -608,7 +668,8 @@ class ModelsScreen extends ConsumerWidget {
     return FileDropTarget(
       onPathsDropped: (paths) => _handleDroppedModelPaths(context, ref, paths),
       overlayTitle: 'Drop model files to import',
-      overlaySubtitle: 'Drop .gguf or .litertlm Chat LLMs, or .onnx embedding bundles to verify and link in place without copying.',
+      overlaySubtitle:
+          'Drop exported .zip model bundles, .gguf / .litertlm Chat LLMs, .onnx bundles, or .traineddata OCR packs to import offline.',
       overlayIcon: Icons.memory_rounded,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -649,6 +710,24 @@ class ModelsScreen extends ConsumerWidget {
                   icon: const Icon(Icons.sync_rounded),
                   onPressed: () => unawaited(_refreshCatalog(ref)),
                 ),
+                if (showExpandedActions)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ShadButton.outline(
+                      key: const Key('models_import_zip_button'),
+                      size: ShadButtonSize.sm,
+                      leading: const Icon(Icons.folder_zip_rounded, size: AppIconSize.control),
+                      onPressed: () => unawaited(_importModelZip(ref, preferredRole: selectedRole)),
+                      child: const Text('Import .zip'),
+                    ),
+                  )
+                else
+                  IconButton(
+                    key: const Key('models_import_zip_button'),
+                    tooltip: 'Import exported model (.zip)',
+                    icon: const Icon(Icons.folder_zip_rounded),
+                    onPressed: () => unawaited(_importModelZip(ref, preferredRole: selectedRole)),
+                  ),
                 if (selectedRole == ModelRole.embedding || selectedRole == ModelRole.reranker) ...[
                   if (showExpandedActions) ...[
                     Padding(
@@ -953,6 +1032,12 @@ class ModelsScreen extends ConsumerWidget {
                                     onPressed: () => unawaited(_openCustomUrlDialog(context, ref)),
                                     child: const Text('From URL'),
                                   ),
+                                  ShadButton.outline(
+                                    key: const Key('models_empty_import_zip_button'),
+                                    leading: const Icon(Icons.folder_zip_rounded, size: AppIconSize.control),
+                                    onPressed: () => unawaited(_importModelZip(ref, preferredRole: ModelRole.chatLlm)),
+                                    child: const Text('Import .zip'),
+                                  ),
                                 ],
                               )
                             : Wrap(
@@ -970,6 +1055,12 @@ class ModelsScreen extends ConsumerWidget {
                                     leading: const Icon(Icons.link_rounded, size: AppIconSize.control),
                                     onPressed: () => unawaited(_openCustomUrlOnnxDialog(context, ref, selectedRole)),
                                     child: const Text('From URL'),
+                                  ),
+                                  ShadButton.outline(
+                                    key: const Key('models_empty_import_zip_button'),
+                                    leading: const Icon(Icons.folder_zip_rounded, size: AppIconSize.control),
+                                    onPressed: () => unawaited(_importModelZip(ref, preferredRole: selectedRole)),
+                                    child: const Text('Import .zip'),
                                   ),
                                 ],
                               ),
@@ -2498,12 +2589,19 @@ class _CatalogModelCard extends StatelessWidget {
 enum _OnnxPreset { e5Multilingual, miniLmMultilingual, custom }
 
 class _ImportLocalOnnxDialog extends StatefulWidget {
-  const _ImportLocalOnnxDialog({required this.initialRole, required this.filePicker, this.initialModelFile, this.initialTokenizerFile});
+  const _ImportLocalOnnxDialog({
+    required this.initialRole,
+    required this.filePicker,
+    this.initialModelFile,
+    this.initialTokenizerFile,
+    this.onImportZip,
+  });
 
   final ModelRole initialRole;
   final IFilePicker filePicker;
   final PickedFile? initialModelFile;
   final PickedFile? initialTokenizerFile;
+  final VoidCallback? onImportZip;
 
   @override
   State<_ImportLocalOnnxDialog> createState() => _ImportLocalOnnxDialogState();
@@ -2612,6 +2710,16 @@ class _ImportLocalOnnxDialogState extends State<_ImportLocalOnnxDialog> {
               'Link an offline .onnx model alongside its HuggingFace tokenizer.json or vocab.txt bundle. Files are verified and referenced directly in place without making a copy.',
               style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground),
             ),
+            if (widget.onImportZip != null) ...[
+              const SizedBox(height: 12),
+              ShadButton.outline(
+                key: const Key('import_onnx_from_zip_button'),
+                width: double.infinity,
+                leading: const Icon(Icons.folder_zip_rounded, size: AppIconSize.control),
+                onPressed: widget.onImportZip,
+                child: const Text('Import exported .zip bundle instead'),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [

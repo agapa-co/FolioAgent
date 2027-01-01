@@ -11,9 +11,10 @@ import 'package:folio_agent/ui/ink_kit.dart';
 /// Dialog for importing a local `.gguf` or `.litertlm` Chat LLM from device or
 /// external storage via Android SAF or desktop file picker.
 class ImportLocalGgufDialog extends StatefulWidget {
-  const ImportLocalGgufDialog({super.key, required this.filePicker});
+  const ImportLocalGgufDialog({super.key, required this.filePicker, this.onImportZip});
 
   final IFilePicker filePicker;
+  final VoidCallback? onImportZip;
 
   @override
   State<ImportLocalGgufDialog> createState() => _ImportLocalGgufDialogState();
@@ -112,6 +113,16 @@ class _ImportLocalGgufDialogState extends State<ImportLocalGgufDialog> {
               'Select a .gguf or .litertlm file from local or external storage. FolioAgent inspects the model header and links the file directly in place without making a copy, saving your device storage.',
               style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground),
             ),
+            if (widget.onImportZip != null) ...[
+              const SizedBox(height: 12),
+              ShadButton.outline(
+                key: const Key('import_gguf_from_zip_button'),
+                width: double.infinity,
+                leading: const Icon(Icons.folder_zip_rounded, size: AppIconSize.control),
+                onPressed: widget.onImportZip,
+                child: const Text('Import exported .zip bundle instead'),
+              ),
+            ],
             const SizedBox(height: 16),
             Text('Model file (.gguf or .litertlm)', style: AppDialog.fieldLabelStyle(colors)),
             const SizedBox(height: 8),

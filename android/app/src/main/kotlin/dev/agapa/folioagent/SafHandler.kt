@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -23,6 +24,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.zip.ZipInputStream
 
 /**
  * Storage Access Framework (SAF) channel handler for FolioAgent.
@@ -125,6 +127,19 @@ class SafHandler(
                     return
                 }
                 runAsync(result) { copyToFile(Uri.parse(uri), destPath, transferId) }
+            }
+            "extractZipFromUri" -> {
+                val uri = call.argument<String>("uri")
+                val destDir = call.argument<String>("destDir")
+                val transferId = call.argument<String>("transferId")
+                val maxEntries = (call.argument<Number>("maxEntries") ?: 256).toInt().coerceIn(1, 4096)
+                val maxTotalBytes = (call.argument<Number>("maxTotalBytes") ?: (32L * 1024 * 1024 * 1024)).toLong()
+                    .coerceAtLeast(1024L * 1024L)
+                if (uri.isNullOrBlank() || destDir.isNullOrBlank()) {
+                    result.error("INVALID_ARGS", "Missing uri or destDir", null)
+                    return
+                }
+                runAsync(result) { extractZipFromUri(Uri.parse(uri), destDir, transferId, maxEntries, maxTotalBytes) }
             }
             "saveFromFile" -> {
                 val sourcePath = call.argument<String>("sourcePath")
@@ -841,6 +856,122 @@ class SafHandler(
         return mapOf(
             "bytesCopied" to totalBytes,
             "sha256" to shaHex,
+        )
+    }
+
+    private fun extractZipFromUri(
+        documentUri: Uri,
+        destDirPath: String,
+        transferId: String?,
+        maxEntries: Int,
+        maxTotalBytes: Long,
+    ): Map<String, Any> {
+        val destRoot = File(destDirPath)
+        if (!destRoot.exists() && !destRoot.mkdirs()) {
+            throw IllegalStateException("Unable to create extraction directory: $destDirPath")
+        }
+        val canonicalRoot = destRoot.canonicalFile
+        val canonicalRootPrefix = canonicalRoot.path + File.separator
+
+        val rawInput = activity.contentResolver.openInputStream(documentUri)
+            ?: throw FileNotFoundException("Unable to open stream for $documentUri")
+
+        val extractedFiles = ArrayList<String>()
+        val buffer = ByteArray(256 * 1024)
+        var entryCount = 0
+        var totalBytesWritten = 0L
+        var lastProgressEmitMs = 0L
+
+        ZipInputStream(BufferedInputStream(rawInput, 64 * 1024)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                try {
+                    val normalizedName = entry.name.replace('\\', '/').trimStart('/')
+                    if (normalizedName.isEmpty() ||
+                        normalizedName.startsWith("__MACOSX/") ||
+                        normalizedName.endsWith("/.DS_Store") ||
+                        normalizedName == ".DS_Store" ||
+                        normalizedName.substringAfterLast('/').startsWith("._")
+                    ) {
+                        continue
+                    }
+
+                    entryCount += 1
+                    if (entryCount > maxEntries) {
+                        throw IllegalArgumentException("ZIP archive contains too many entries (limit: $maxEntries).")
+                    }
+
+                    val targetFile = File(canonicalRoot, normalizedName).canonicalFile
+                    val isInsideRoot = targetFile.path == canonicalRoot.path || targetFile.path.startsWith(canonicalRootPrefix)
+                    if (!isInsideRoot) {
+                        throw SecurityException("ZIP entry escapes destination directory: ${entry.name}")
+                    }
+
+                    if (entry.isDirectory) {
+                        targetFile.mkdirs()
+                        continue
+                    }
+
+                    targetFile.parentFile?.mkdirs()
+                    FileOutputStream(targetFile).use { output ->
+                        while (true) {
+                            val read = zip.read(buffer)
+                            if (read == -1) break
+                            if (read == 0) continue
+                            totalBytesWritten += read
+                            if (totalBytesWritten > maxTotalBytes) {
+                                throw IllegalArgumentException("Extracted ZIP exceeds maximum allowed size ($maxTotalBytes bytes).")
+                            }
+                            output.write(buffer, 0, read)
+
+                            if (transferId != null && channel != null) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastProgressEmitMs >= 150) {
+                                    lastProgressEmitMs = now
+                                    val bytesSnapshot = totalBytesWritten
+                                    mainHandler.post {
+                                        channel.invokeMethod(
+                                            "onCopyProgress",
+                                            mapOf(
+                                                "transferId" to transferId,
+                                                "bytesCopied" to bytesSnapshot,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        output.flush()
+                    }
+
+                    val relativePath = targetFile.path.removePrefix(canonicalRootPrefix).replace(File.separatorChar, '/')
+                    extractedFiles.add(relativePath)
+                } finally {
+                    zip.closeEntry()
+                }
+            }
+        }
+
+        if (entryCount == 0 || extractedFiles.isEmpty()) {
+            throw IllegalArgumentException("Selected file is not a valid ZIP archive or contains no files.")
+        }
+
+        if (transferId != null && channel != null) {
+            val bytesSnapshot = totalBytesWritten
+            mainHandler.post {
+                channel.invokeMethod(
+                    "onCopyProgress",
+                    mapOf(
+                        "transferId" to transferId,
+                        "bytesCopied" to bytesSnapshot,
+                    ),
+                )
+            }
+        }
+
+        return mapOf(
+            "files" to extractedFiles,
+            "totalBytes" to totalBytesWritten,
         )
     }
 

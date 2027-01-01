@@ -25,6 +25,7 @@ import 'package:folio_agent/services/logging/log.dart';
 import 'package:folio_agent/services/models/managers/embedding_model_manager.dart';
 import 'package:folio_agent/services/models/managers/local_llm_model_manager.dart';
 import 'package:folio_agent/services/models/model_catalog_service.dart';
+import 'package:folio_agent/services/models/model_zip_import_service.dart';
 import 'package:folio_agent/services/models/managers/ocr_language_pack_manager.dart';
 import 'package:folio_agent/services/models/managers/ocria_nano_model_manager.dart';
 import 'package:folio_agent/services/models/managers/vlm_ocr_model_manager.dart';
@@ -138,6 +139,23 @@ final localLlmModelManagerProvider = Provider<LocalLlmModelManager>((ref) {
     unawaited(manager.dispose());
   });
   return manager;
+});
+
+/// Imports exported FolioAgent `.zip` model bundles into app-managed model storage
+/// across both Android (SAF) and Desktop.
+final modelZipImportServiceProvider = Provider<ModelZipImportService>((ref) {
+  return ModelZipImportService(
+    modelRepository: ref.watch(modelRepositoryProvider),
+    fileSystem: ref.watch(fileSystemAdapterProvider),
+    storageRootProvider: ref.watch(modelStorageRootProvider),
+    onnxBackend: ref.watch(onnxRuntimeBackendProvider),
+    ggufInspector: ref.watch(ggufInspectorProvider),
+    liteRtLmInspector: ref.watch(liteRtLmInspectorProvider),
+    ocriaNanoModelManager: ref.watch(ocriaNanoModelManagerProvider),
+    vlmOcrModelManager: ref.watch(vlmOcrModelManagerProvider),
+    ocrLanguagePackManager: ref.watch(ocrLanguagePackManagerProvider),
+    localLlmModelManager: ref.watch(localLlmModelManagerProvider),
+  );
 });
 
 /// Compact quantized / SIMD vector similarity index.
@@ -777,6 +795,67 @@ class ModelManagerController extends Notifier<ModelRole> {
     }
   }
 
+  /// Extracts, validates, and installs an exported FolioAgent model `.zip` bundle
+  /// into app-managed model storage (works seamlessly on Android SAF and Desktop).
+  Future<ModelAsset> importModelZip({
+    required DocumentLocator zipLocator,
+    required String fileName,
+    ModelRole? preferredRole,
+    bool setAsActive = true,
+  }) async {
+    final initialRole = preferredRole ?? state;
+    final progressNotifier = ref.read(activeModelImportProvider.notifier);
+    progressNotifier.start(role: initialRole, title: fileName, stageMessage: 'Extracting model bundle...');
+    try {
+      final asset = await ref
+          .read(modelZipImportServiceProvider)
+          .importModelZip(
+            zipLocator: zipLocator,
+            fileName: fileName,
+            preferredRole: preferredRole,
+            setAsActive: setAsActive,
+            onProgress: (stage, {processedBytes, totalBytes}) {
+              progressNotifier.start(
+                role: initialRole,
+                title: fileName,
+                stageMessage: stage,
+                totalBytes: totalBytes ?? 0,
+              );
+              if (processedBytes != null && processedBytes > 0) {
+                progressNotifier.updateProgress(processedBytes, totalBytes: totalBytes);
+              }
+            },
+          );
+
+      selectRoleTab(asset.role);
+      ref.invalidate(modelStorageBreakdownProvider);
+
+      switch (asset.role) {
+        case ModelRole.embedding:
+          await ref.read(activeOnnxCoordinatorProvider).invalidateModel(asset.id);
+          await ref.read(vectorIndexProvider).invalidateModel(asset.id);
+          if (setAsActive) {
+            unawaited(reembedActiveLibrary());
+          }
+        case ModelRole.reranker:
+          await ref.read(activeOnnxCoordinatorProvider).invalidateModel(asset.id);
+        case ModelRole.chatLlm:
+          if (setAsActive) {
+            await _syncInAppLlamaProvider(activeModel: asset);
+          }
+        case ModelRole.ocr:
+          final autoEnableLang = asset.format == ModelFormat.traineddata ? OcrLanguagePackManager.languageCodeForAsset(asset) : null;
+          await _refreshOcrAfterPackChange(autoEnableLanguage: autoEnableLang);
+        case ModelRole.speechToText:
+          break;
+      }
+
+      return asset;
+    } finally {
+      progressNotifier.clear();
+    }
+  }
+
   /// Switches the active model for its role. Embedding switches trigger chunk-only
   /// re-embedding; Chat LLM switches sync the built-in On-device AI provider
   /// without ever invalidating embeddings.
@@ -946,10 +1025,19 @@ class ModelManagerController extends Notifier<ModelRole> {
           progressNotifier.start(role: asset.role, title: asset.name, stageMessage: 'Packaging VLM OCR GGUF & projector...');
           final tmpDir = await createAppTempDirectory('folio_export_vlm_ocr_');
           tempZipFile = File(p.join(tmpDir.path, '${baseName}_vlm_ocr.zip'));
+          final manifestFile = File(p.join(tmpDir.path, ModelBundleManifest.fileName));
+          await manifestFile.writeAsString(
+            ModelBundleManifest.fromAsset(
+              asset,
+              modelFile: p.basename(modelFile.path),
+              tokenizerFile: p.basename(mmprojFile.path),
+            ).toJsonString(),
+          );
           final encoder = ZipFileEncoder();
           encoder.create(tempZipFile.path);
           await encoder.addFile(modelFile, p.basename(modelFile.path));
           await encoder.addFile(mmprojFile, p.basename(mmprojFile.path));
+          await encoder.addFile(manifestFile, ModelBundleManifest.fileName);
           await encoder.close();
           sourceToExport = tempZipFile;
           suggestedName = '${baseName}_vlm_ocr.zip';
@@ -970,13 +1058,18 @@ class ModelManagerController extends Notifier<ModelRole> {
         progressNotifier.start(role: asset.role, title: asset.name, stageMessage: 'Packaging OCRia-nano ONNX bundle...');
         final tmpDir = await createAppTempDirectory('folio_export_ocria_');
         tempZipFile = File(p.join(tmpDir.path, '${baseName}_onnx.zip'));
+        final manifestFile = File(p.join(tmpDir.path, ModelBundleManifest.fileName));
+        await manifestFile.writeAsString(
+          ModelBundleManifest.fromAsset(asset, modelFile: p.basename(modelFile.path)).toJsonString(),
+        );
         final encoder = ZipFileEncoder();
         encoder.create(tempZipFile.path);
         await for (final entity in bundleDir.list()) {
-          if (entity is File && !entity.path.endsWith('.part')) {
+          if (entity is File && !entity.path.endsWith('.part') && p.basename(entity.path) != ModelBundleManifest.fileName) {
             await encoder.addFile(entity, p.basename(entity.path));
           }
         }
+        await encoder.addFile(manifestFile, ModelBundleManifest.fileName);
         await encoder.close();
         sourceToExport = tempZipFile;
         suggestedName = '${baseName}_onnx.zip';
@@ -994,10 +1087,19 @@ class ModelManagerController extends Notifier<ModelRole> {
           progressNotifier.start(role: asset.role, title: asset.name, stageMessage: 'Packaging ONNX model and tokenizer...');
           final tmpDir = await createAppTempDirectory('folio_export_onnx_');
           tempZipFile = File(p.join(tmpDir.path, '${baseName}_onnx.zip'));
+          final manifestFile = File(p.join(tmpDir.path, ModelBundleManifest.fileName));
+          await manifestFile.writeAsString(
+            ModelBundleManifest.fromAsset(
+              asset,
+              modelFile: 'model.onnx',
+              tokenizerFile: p.basename(tokenizerFile.path),
+            ).toJsonString(),
+          );
           final encoder = ZipFileEncoder();
           encoder.create(tempZipFile.path);
           await encoder.addFile(modelFile, 'model.onnx');
           await encoder.addFile(tokenizerFile, p.basename(tokenizerFile.path));
+          await encoder.addFile(manifestFile, ModelBundleManifest.fileName);
           await encoder.close();
           sourceToExport = tempZipFile;
           suggestedName = '${baseName}_onnx.zip';

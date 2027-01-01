@@ -2,6 +2,7 @@ export 'package:folio_agent/domain/models/gguf_metadata.dart';
 export 'package:folio_agent/domain/models/i_model_repository.dart';
 export 'package:folio_agent/domain/models/local_model_config.dart';
 export 'package:folio_agent/domain/models/model_asset.dart';
+export 'package:folio_agent/domain/models/model_bundle_manifest.dart';
 export 'package:folio_agent/domain/models/model_catalog_entry.dart';
 export 'package:folio_agent/domain/models/model_configuration.dart';
 export 'package:folio_agent/domain/models/model_download_progress.dart';

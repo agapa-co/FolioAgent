@@ -148,6 +148,51 @@ class AndroidSafFileSystemAdapter implements IFileSystemAdapter, IFileDeleter, I
     }
   }
 
+  /// Streams and extracts a `.zip` SAF document directly into [destinationDir] in native Kotlin
+  /// without loading the archive into RAM or creating a duplicate temporary copy of the zip.
+  Future<({List<String> files, int totalBytes})?> extractZipToDirectory(
+    DocumentLocator documentLocator,
+    Directory destinationDir, {
+    String? transferId,
+    int maxEntries = 256,
+    int maxTotalBytes = 32 * 1024 * 1024 * 1024,
+    void Function(int bytesExtracted)? onProgress,
+  }) async {
+    if (!documentLocator.isAndroidSaf) {
+      throw StorageAccessException('Expected Android SAF document URI.', locator: documentLocator.rawValue);
+    }
+    if (transferId != null && onProgress != null) {
+      _ensureProgressHandler();
+      _progressListeners[transferId] = onProgress;
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('extractZipFromUri', {
+        'uri': documentLocator.rawValue,
+        'destDir': destinationDir.path,
+        'transferId': ?transferId,
+        'maxEntries': maxEntries,
+        'maxTotalBytes': maxTotalBytes,
+      });
+      if (raw == null) return null;
+      final rawFiles = raw['files'] as List<dynamic>? ?? const [];
+      final files = [
+        for (final item in rawFiles)
+          if (item is String && item.isNotEmpty) item,
+      ];
+      final totalBytes = (raw['totalBytes'] as num?)?.toInt() ?? 0;
+      return (files: files, totalBytes: totalBytes);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      if (e.code == 'UNSUPPORTED') return null;
+      throw StorageAccessException(e.message ?? 'Failed to extract ZIP archive on Android.', locator: documentLocator.rawValue, cause: e);
+    } finally {
+      if (transferId != null) {
+        _progressListeners.remove(transferId);
+      }
+    }
+  }
+
   /// Prompts the user via Android `ACTION_CREATE_DOCUMENT` and streams [sourceFile]
   /// into the chosen public/SAF destination without loading the file into RAM.
   Future<({String destinationLabel, String uri, int bytesWritten})?> saveFileToUserDestination(

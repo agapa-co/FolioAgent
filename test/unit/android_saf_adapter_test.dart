@@ -215,5 +215,48 @@ void main() {
       final hash = await adapter.computeSha256(DocumentLocator.androidSafDocument(docUri));
       expect(hash, 'deadbeef1234');
     });
+
+    test('Given SAF extractZipFromUri support, When extracting ZIP with transferId, Then reports progress and returns files', () async {
+      final tempDir = await Directory.systemTemp.createTemp('saf_zip_extract_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'extractZipFromUri') {
+          final args = call.arguments as Map;
+          final transferId = args['transferId'] as String?;
+          if (transferId != null) {
+            final bytes = const StandardMethodCodec().encodeMethodCall(
+              MethodCall('onCopyProgress', {'transferId': transferId, 'bytesCopied': 4096}),
+            );
+            await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+              kAndroidSafChannelName,
+              bytes,
+              (_) {},
+            );
+          }
+          return {
+            'files': ['model.onnx', 'tokenizer.json'],
+            'totalBytes': 8192,
+          };
+        }
+        throw PlatformException(code: 'UNSUPPORTED', message: 'Unsupported');
+      });
+
+      final adapter = AndroidSafFileSystemAdapter(channel: channel);
+      final progress = <int>[];
+      final result = await adapter.extractZipToDirectory(
+        DocumentLocator.androidSafDocument(docUri),
+        tempDir,
+        transferId: 'zip-tx-1',
+        onProgress: progress.add,
+      );
+
+      expect(result, isNotNull);
+      expect(result!.files, ['model.onnx', 'tokenizer.json']);
+      expect(result.totalBytes, 8192);
+      expect(progress, [4096]);
+    });
   });
 }
