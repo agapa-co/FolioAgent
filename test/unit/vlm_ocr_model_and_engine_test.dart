@@ -210,10 +210,7 @@ void main() {
       expect(hosted, isNotNull);
 
       final hostedById = {for (final e in hosted!) e.id: e};
-      final tieredBuiltIn = [
-        ...OcriaNanoCatalog.entries,
-        ...VlmOcrCatalog.entries,
-      ];
+      final tieredBuiltIn = [...OcriaNanoCatalog.entries, ...VlmOcrCatalog.entries];
 
       for (final tier in OcrHardwareTier.values) {
         final inTier = tieredBuiltIn.where((e) => e.ocrTier == tier).toList();
@@ -244,8 +241,14 @@ void main() {
         installedAt: DateTime.utc(2026),
       );
 
-      expect(VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.lightOnOcr308bGgufId, 'lightonocr-3-0.8b', 'LightOnOCR-3 0.8B')), '');
-      expect(VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.lightOnOcr34bGgufId, 'lightonocr-3-4b', 'LightOnOCR-3 4B')), '');
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.lightOnOcr308bGgufId, 'lightonocr-3-0.8b', 'LightOnOCR-3 0.8B')),
+        '',
+      );
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.lightOnOcr34bGgufId, 'lightonocr-3-4b', 'LightOnOCR-3 4B')),
+        '',
+      );
       expect(
         VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.glmOcr09bGgufId, 'glm-ocr-0.9b', 'GLM-OCR')),
         VlmGgufOcrEngine.glmOcrPrompt,

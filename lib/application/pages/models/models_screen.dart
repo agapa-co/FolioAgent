@@ -1658,9 +1658,7 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
   }
 
   Map<OcrHardwareTier, List<ModelCatalogEntry>> _groupModelsByTier() {
-    final grouped = <OcrHardwareTier, List<ModelCatalogEntry>>{
-      for (final tier in OcrHardwareTier.values) tier: <ModelCatalogEntry>[],
-    };
+    final grouped = <OcrHardwareTier, List<ModelCatalogEntry>>{for (final tier in OcrHardwareTier.values) tier: <ModelCatalogEntry>[]};
     for (final entry in widget.neuralOcrEntries) {
       final tier = entry.ocrTier ?? OcrHardwareTier.eco;
       grouped[tier]!.add(entry);
@@ -1717,11 +1715,7 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
       key: const Key('models_ocr_section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ActiveOcrStatusCard(
-          ocrStatusAsync: widget.ocrStatusAsync,
-          ocrConfig: widget.ocrConfig,
-          onUnloadModel: widget.onUnloadOcrModel,
-        ),
+        _ActiveOcrStatusCard(ocrStatusAsync: widget.ocrStatusAsync, ocrConfig: widget.ocrConfig, onUnloadModel: widget.onUnloadOcrModel),
         const SizedBox(height: 16),
         if (widget.installedOcrAssets.isNotEmpty) ...[
           Padding(
@@ -2070,10 +2064,7 @@ class _ActiveOcrStatusCard extends StatelessWidget {
               if (isProcessing || isLoaded)
                 Padding(
                   padding: const EdgeInsetsDirectional.all(4),
-                  child: LivePulseDot(
-                    active: isProcessing,
-                    color: isProcessing ? colors.primary : colors.success,
-                  ),
+                  child: LivePulseDot(active: isProcessing, color: isProcessing ? colors.primary : colors.success),
                 )
               else
                 Icon(
@@ -2091,18 +2082,12 @@ class _ActiveOcrStatusCard extends StatelessWidget {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          titleText,
-                          key: const Key('models_active_ocr_name'),
-                          style: textTheme.titleSmall,
-                        ),
+                        Text(titleText, key: const Key('models_active_ocr_name'), style: textTheme.titleSmall),
                         if (status != null)
                           StatusPill(
                             key: const Key('models_active_ocr_state_pill'),
                             label: status.runtimeStateLabel,
-                            tone: !isAvailable
-                                ? StatusPillTone.warning
-                                : (isProcessing ? StatusPillTone.primary : StatusPillTone.success),
+                            tone: !isAvailable ? StatusPillTone.warning : (isProcessing ? StatusPillTone.primary : StatusPillTone.success),
                             filled: isProcessing || isLoaded,
                           ),
                         if (status?.activeBackend != null && status!.activeBackend!.isNotEmpty)
@@ -2146,13 +2131,7 @@ class _ActiveOcrStatusCard extends StatelessWidget {
 }
 
 class _OcrTierFilterChip extends StatelessWidget {
-  const _OcrTierFilterChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    this.isRecommended = false,
-    required this.onTap,
-  });
+  const _OcrTierFilterChip({super.key, required this.label, required this.selected, this.isRecommended = false, required this.onTap});
 
   final String label;
   final bool selected;
@@ -2184,11 +2163,7 @@ class _OcrTierFilterChip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (isRecommended) ...[
-                    Icon(
-                      Icons.auto_awesome_rounded,
-                      size: 13,
-                      color: selected ? colors.primaryForeground : colors.primary,
-                    ),
+                    Icon(Icons.auto_awesome_rounded, size: 13, color: selected ? colors.primaryForeground : colors.primary),
                     const SizedBox(width: 5),
                   ],
                   Text(

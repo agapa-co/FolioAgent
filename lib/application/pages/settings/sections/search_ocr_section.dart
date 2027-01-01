@@ -235,9 +235,7 @@ List<Widget> buildSearchOcrSettingsSections(BuildContext context, WidgetRef ref,
             data: (s) => StatusPill(
               key: const Key('settings_ocr_status_pill'),
               label: s.runtimeStateLabel,
-              tone: !s.isAvailable
-                  ? StatusPillTone.warning
-                  : (s.isProcessing ? StatusPillTone.primary : StatusPillTone.success),
+              tone: !s.isAvailable ? StatusPillTone.warning : (s.isProcessing ? StatusPillTone.primary : StatusPillTone.success),
               filled: s.isAvailable,
             ),
           ),
