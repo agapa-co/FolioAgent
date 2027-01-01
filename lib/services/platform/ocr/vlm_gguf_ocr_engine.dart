@@ -62,10 +62,31 @@ class VlmGgufOcrEngine implements IOcrEngine {
   final int threads;
   final int contextSize;
 
+  final StreamController<void> _statusChangesController = StreamController<void>.broadcast();
   LlamaEngine? _engine;
   String? _loadedModelId;
+  String? _activeBackend;
+  bool _isProcessing = false;
+  DateTime? _lastRecognizedAt;
+  Duration? _lastElapsed;
   bool _disposed = false;
   Future<void> _serialChain = Future<void>.value();
+
+  /// Emits whenever weights load, unload, or OCR recognition starts/finishes.
+  Stream<void> get statusChanges => _statusChangesController.stream;
+
+  /// Whether native VLM weights are currently loaded in memory.
+  bool get isModelLoaded =>
+      _loadedModelId != null && (_customRunner != null || (_engine != null && !_engine!.isDisposed && _engine!.isReady));
+
+  /// Whether an OCR pass is currently running on this engine.
+  bool get isProcessing => _isProcessing;
+
+  void _notifyStatusChanged() {
+    if (!_disposed && !_statusChangesController.isClosed) {
+      _statusChangesController.add(null);
+    }
+  }
 
   VlmGgufOcrEngine({
     required IModelRepository modelRepository,
@@ -139,11 +160,24 @@ class VlmGgufOcrEngine implements IOcrEngine {
         statusMessage: 'No Vision-Language GGUF OCR model installed yet. Install one in Models -> OCR.',
       );
     }
+    final loadedHere = isModelLoaded && _loadedModelId == asset.id;
+    final backend = loadedHere ? (_activeBackend ?? 'llama.cpp') : 'llama.cpp';
+    final lastTiming = _lastElapsed != null ? ' · last scan ${_formatElapsed(_lastElapsed!)}' : '';
+    final message = _isProcessing
+        ? 'Recognizing with ${asset.name} ($backend)...'
+        : (loadedHere
+              ? 'Loaded in memory ($backend) · working offline$lastTiming'
+              : 'Ready offline ($backend · loads on first scan)$lastTiming');
     return OcrEngineStatus(
       isAvailable: true,
       engineName: asset.name,
-      statusMessage: 'Ready offline (${asset.name} · Vision-Language GGUF via llama.cpp)',
+      statusMessage: message,
       availableLanguages: _multilingualPacks(asset.name),
+      isModelLoaded: loadedHere,
+      isProcessing: _isProcessing,
+      activeBackend: loadedHere ? backend : null,
+      lastRecognizedAt: _lastRecognizedAt,
+      lastElapsed: _lastElapsed,
     );
   }
 
@@ -168,11 +202,19 @@ class VlmGgufOcrEngine implements IOcrEngine {
       final sw = Stopwatch()..start();
       final prepared = await _prepareTempImage(input);
       final prompt = resolvePromptForAsset(asset);
+      _isProcessing = true;
+      _notifyStatusChanged();
       try {
         final rawText = _customRunner != null
             ? await _customRunner(asset: asset, imageFilePath: prepared.file.path, prompt: prompt)
             : await _runNativeInference(asset: asset, imageFilePath: prepared.file.path, prompt: prompt);
         sw.stop();
+        _lastRecognizedAt = DateTime.now().toUtc();
+        _lastElapsed = sw.elapsed;
+        if (_customRunner != null) {
+          _loadedModelId = asset.id;
+          _activeBackend = 'Offline GGUF';
+        }
 
         final cleaned = _normalizeOutputText(rawText);
         final lines = cleaned.isEmpty ? const <String>[] : cleaned.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
@@ -201,6 +243,8 @@ class VlmGgufOcrEngine implements IOcrEngine {
           elapsed: sw.elapsed,
         );
       } finally {
+        _isProcessing = false;
+        _notifyStatusChanged();
         try {
           if (await prepared.file.exists()) {
             await prepared.file.delete();
@@ -271,19 +315,25 @@ class VlmGgufOcrEngine implements IOcrEngine {
     }
 
     LlamaEngine loaded;
+    String backend;
     if (!safeCpuOnly) {
       try {
         loaded = await loadWithGpuLayers(99);
+        backend = 'GPU';
       } catch (e) {
         Log.w('VLM OCR GPU load failed for "${asset.name}", falling back to CPU: $e');
         loaded = await loadWithGpuLayers(0);
+        backend = 'CPU';
       }
     } else {
       loaded = await loadWithGpuLayers(0);
+      backend = 'CPU (safe mode)';
     }
 
     _engine = loaded;
     _loadedModelId = asset.id;
+    _activeBackend = backend;
+    _notifyStatusChanged();
     return loaded;
   }
 
@@ -332,10 +382,17 @@ class VlmGgufOcrEngine implements IOcrEngine {
     OcrLanguagePack(code: 'kor', displayName: 'Korean', source: sourceName),
   ];
 
+  static String _formatElapsed(Duration d) {
+    if (d.inMilliseconds < 1000) return '${d.inMilliseconds} ms';
+    return '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';
+  }
+
   Future<void> _disposeEngine() async {
     final engine = _engine;
+    final hadLoaded = engine != null || _loadedModelId != null;
     _engine = null;
     _loadedModelId = null;
+    _activeBackend = null;
     if (engine != null && !engine.isDisposed) {
       try {
         engine.cancelGeneration();
@@ -343,6 +400,9 @@ class VlmGgufOcrEngine implements IOcrEngine {
       } catch (e) {
         Log.d('Ignored error disposing VLM OCR LlamaEngine: $e');
       }
+    }
+    if (hadLoaded) {
+      _notifyStatusChanged();
     }
   }
 
@@ -363,5 +423,6 @@ class VlmGgufOcrEngine implements IOcrEngine {
     if (_disposed) return;
     _disposed = true;
     await _serialized(_disposeEngine);
+    await _statusChangesController.close();
   }
 }

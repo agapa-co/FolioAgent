@@ -223,7 +223,7 @@ List<Widget> buildSearchOcrSettingsSections(BuildContext context, WidgetRef ref,
         SettingsTile(
           key: const Key('settings_ocr_status_tile'),
           icon: Icons.offline_bolt_rounded,
-          title: ocrStatus?.engineName ?? 'Offline OCR engine',
+          title: ocrStatus != null && ocrStatus.isAvailable ? 'Active OCR: ${ocrStatus.engineName}' : 'Offline OCR engine',
           subtitle: ocrStatusAsync.when(
             loading: () => 'Checking local offline OCR engine...',
             error: (err, _) => 'Unable to inspect local OCR engine: $err',
@@ -234,8 +234,10 @@ List<Widget> buildSearchOcrSettingsSections(BuildContext context, WidgetRef ref,
             error: (_, _) => const StatusPill(label: 'Error', tone: StatusPillTone.destructive),
             data: (s) => StatusPill(
               key: const Key('settings_ocr_status_pill'),
-              label: s.isAvailable ? 'Ready' : 'Unavailable',
-              tone: s.isAvailable ? StatusPillTone.success : StatusPillTone.warning,
+              label: s.runtimeStateLabel,
+              tone: !s.isAvailable
+                  ? StatusPillTone.warning
+                  : (s.isProcessing ? StatusPillTone.primary : StatusPillTone.success),
               filled: s.isAvailable,
             ),
           ),

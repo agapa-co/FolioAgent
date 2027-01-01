@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:folio_agent/services/platform/common/shared_preferences_service.dart';
 import 'package:folio_agent/domain/platform/i_ocr_engine.dart';
+import 'package:folio_agent/providers/ai/model_providers.dart';
 import 'package:folio_agent/providers/core/core_providers.dart';
 import 'package:folio_agent/providers/core/platform_providers.dart';
+import 'package:folio_agent/services/platform/ocr/composite_ocr_engine.dart';
 
 /// Persisted offline OCR configuration.
 class OcrSettingsNotifier extends Notifier<OcrConfig> {
@@ -119,8 +121,14 @@ class OcrSettingsNotifier extends Notifier<OcrConfig> {
 
 final ocrSettingsProvider = NotifierProvider<OcrSettingsNotifier, OcrConfig>(OcrSettingsNotifier.new);
 
-/// Live availability and locally installed language packs for the active [IOcrEngine].
+/// Live availability, loaded-in-memory state, and installed language packs for the active [IOcrEngine].
 final ocrEngineStatusProvider = FutureProvider<OcrEngineStatus>((ref) {
   ref.watch(ocrSettingsProvider.select((c) => c.enginePreference));
-  return ref.watch(ocrEngineProvider).getStatus();
+  ref.watch(activeOcrModelProvider);
+  final engine = ref.watch(ocrEngineProvider);
+  if (engine is CompositeOcrEngine) {
+    final sub = engine.statusChanges.listen((_) => ref.invalidateSelf());
+    ref.onDispose(sub.cancel);
+  }
+  return engine.getStatus();
 });

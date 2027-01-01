@@ -37,6 +37,7 @@ import 'package:folio_agent/services/indexing/embedding_queue_service.dart';
 import 'package:folio_agent/services/models/managers/embedding_model_manager.dart';
 import 'package:folio_agent/services/models/managers/local_llm_model_manager.dart';
 import 'package:folio_agent/services/models/managers/ocr_language_pack_manager.dart';
+import 'package:folio_agent/services/platform/ocr/composite_ocr_engine.dart';
 import 'package:folio_agent/theme.dart';
 import 'package:folio_agent/ui/ink_kit.dart';
 import 'package:go_router/go_router.dart';
@@ -166,6 +167,15 @@ class ModelsScreen extends ConsumerWidget {
   Future<void> _unloadChatModel(WidgetRef ref) async {
     await ref.read(modelManagerControllerProvider.notifier).unloadChatModel();
     showAppToast('Unloaded local model and reclaimed memory');
+  }
+
+  Future<void> _unloadOcrModel(WidgetRef ref) async {
+    final engine = ref.read(ocrEngineProvider);
+    if (engine is CompositeOcrEngine) {
+      await engine.unloadLoadedModels();
+      ref.invalidate(ocrEngineStatusProvider);
+      showAppToast('Unloaded OCR model from memory');
+    }
   }
 
   Future<void> _validateModel(WidgetRef ref, ModelAsset asset) async {
@@ -616,6 +626,7 @@ class ModelsScreen extends ConsumerWidget {
     final windowsCudaPackStatus = ref.watch(windowsCudaPackStatusProvider).asData?.value;
     final windowsCudaPackProgress = ref.watch(windowsCudaPackProgressProvider).asData?.value;
     final ocrConfig = ref.watch(ocrSettingsProvider);
+    final ocrStatusAsync = ref.watch(ocrEngineStatusProvider);
     final powerState = ref.watch(batteryPowerStateProvider).asData?.value;
     final powerPolicy = ref.watch(backgroundSyncSettingsProvider.select((s) => s.powerPolicy));
     final activeImport = ref.watch(activeModelImportProvider);
@@ -927,6 +938,7 @@ class ModelsScreen extends ConsumerWidget {
                 if (selectedRole == ModelRole.ocr)
                   _OcrRoleSection(
                     ocrConfig: ocrConfig,
+                    ocrStatusAsync: ocrStatusAsync,
                     hardware: hardware,
                     isMobile: isMobile,
                     installedOcrAssets: installedForRole,
@@ -935,6 +947,7 @@ class ModelsScreen extends ConsumerWidget {
                     neuralOcrEntries: neuralOcrEntries,
                     catalogEntries: catalogForRole,
                     downloads: downloads,
+                    onUnloadOcrModel: () => unawaited(_unloadOcrModel(ref)),
                     onActivateVlm: (asset) => unawaited(_activateModel(ref, asset)),
                     onDeactivateVlm: () => unawaited(ref.read(modelManagerControllerProvider.notifier).deactivateRole(ModelRole.ocr)),
                     onDownloadPack: (entry, suitability) => unawaited(_downloadEntry(ref, entry, suitability: suitability)),
@@ -1590,6 +1603,7 @@ class _PersistedDownloadTaskCard extends StatelessWidget {
 class _OcrRoleSection extends StatefulWidget {
   const _OcrRoleSection({
     required this.ocrConfig,
+    required this.ocrStatusAsync,
     required this.hardware,
     required this.isMobile,
     required this.installedOcrAssets,
@@ -1598,6 +1612,7 @@ class _OcrRoleSection extends StatefulWidget {
     required this.neuralOcrEntries,
     required this.catalogEntries,
     required this.downloads,
+    required this.onUnloadOcrModel,
     required this.onActivateVlm,
     required this.onDeactivateVlm,
     required this.onDownloadPack,
@@ -1608,6 +1623,7 @@ class _OcrRoleSection extends StatefulWidget {
   });
 
   final OcrConfig ocrConfig;
+  final AsyncValue<OcrEngineStatus> ocrStatusAsync;
   final HardwareCapabilities? hardware;
   final bool isMobile;
   final List<ModelAsset> installedOcrAssets;
@@ -1616,6 +1632,7 @@ class _OcrRoleSection extends StatefulWidget {
   final List<ModelCatalogEntry> neuralOcrEntries;
   final List<ModelCatalogEntry> catalogEntries;
   final Map<String, ModelDownloadProgress> downloads;
+  final VoidCallback onUnloadOcrModel;
   final ValueChanged<ModelAsset> onActivateVlm;
   final VoidCallback onDeactivateVlm;
   final void Function(ModelCatalogEntry entry, ModelHardwareSuitability? suitability) onDownloadPack;
@@ -1700,6 +1717,12 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
       key: const Key('models_ocr_section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _ActiveOcrStatusCard(
+          ocrStatusAsync: widget.ocrStatusAsync,
+          ocrConfig: widget.ocrConfig,
+          onUnloadModel: widget.onUnloadOcrModel,
+        ),
+        const SizedBox(height: 16),
         if (widget.installedOcrAssets.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
@@ -1969,6 +1992,155 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ActiveOcrStatusCard extends StatelessWidget {
+  const _ActiveOcrStatusCard({required this.ocrStatusAsync, required this.ocrConfig, required this.onUnloadModel});
+
+  final AsyncValue<OcrEngineStatus> ocrStatusAsync;
+  final OcrConfig ocrConfig;
+  final VoidCallback onUnloadModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ShadTheme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final status = ocrStatusAsync.asData?.value;
+    final isLoading = ocrStatusAsync.isLoading && status == null;
+    final hasError = ocrStatusAsync.hasError && status == null;
+
+    final isAvailable = status?.isAvailable ?? false;
+    final isProcessing = status?.isProcessing ?? false;
+    final isLoaded = status?.isModelLoaded ?? false;
+
+    final Color borderColor;
+    if (isProcessing) {
+      borderColor = colors.primary.withValues(alpha: 0.45);
+    } else if (isLoaded) {
+      borderColor = colors.success.withValues(alpha: 0.45);
+    } else {
+      borderColor = colors.border;
+    }
+
+    final String titleText;
+    if (isLoading) {
+      titleText = 'Checking active OCR engine...';
+    } else if (hasError) {
+      titleText = 'OCR engine check failed';
+    } else if (!isAvailable) {
+      titleText = 'No active OCR model';
+    } else if (isProcessing) {
+      titleText = 'Working: ${status!.engineName}';
+    } else if (isLoaded) {
+      titleText = 'Loaded: ${status!.engineName}';
+    } else {
+      titleText = 'Active OCR: ${status!.engineName}';
+    }
+
+    final String subtitleText;
+    if (isLoading) {
+      subtitleText = 'Inspecting installed VLM, ONNX, and platform OCR engines...';
+    } else if (hasError) {
+      subtitleText = '${ocrStatusAsync.error}';
+    } else if (status != null) {
+      final base = status.statusMessage ?? (isAvailable ? 'Ready offline' : 'Install an OCR model below to scan images & PDFs');
+      subtitleText = '$base · Policy: ${ocrConfig.enginePreference.displayLabel}';
+    } else {
+      subtitleText = 'Install an OCR model below to enable offline document recognition.';
+    }
+
+    return Semantics(
+      container: true,
+      liveRegion: isProcessing,
+      label: '$titleText. $subtitleText',
+      child: DecoratedBox(
+        key: const Key('models_active_ocr_status_card'),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+          border: Border.all(color: borderColor, width: 1),
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (isProcessing || isLoaded)
+                Padding(
+                  padding: const EdgeInsetsDirectional.all(4),
+                  child: LivePulseDot(
+                    active: isProcessing,
+                    color: isProcessing ? colors.primary : colors.success,
+                  ),
+                )
+              else
+                Icon(
+                  isAvailable ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                  size: AppIconSize.control,
+                  color: isAvailable ? colors.success : colors.warning,
+                ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          titleText,
+                          key: const Key('models_active_ocr_name'),
+                          style: textTheme.titleSmall,
+                        ),
+                        if (status != null)
+                          StatusPill(
+                            key: const Key('models_active_ocr_state_pill'),
+                            label: status.runtimeStateLabel,
+                            tone: !isAvailable
+                                ? StatusPillTone.warning
+                                : (isProcessing ? StatusPillTone.primary : StatusPillTone.success),
+                            filled: isProcessing || isLoaded,
+                          ),
+                        if (status?.activeBackend != null && status!.activeBackend!.isNotEmpty)
+                          StatusPill(
+                            key: const Key('models_active_ocr_backend_pill'),
+                            label: status.activeBackend!,
+                            tone: StatusPillTone.neutral,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitleText,
+                      key: const Key('models_active_ocr_subtitle'),
+                      style: textTheme.bodySmall!.copyWith(
+                        color: hasError ? colors.destructive : colors.mutedForeground,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              if (isLoaded && !isProcessing) ...[
+                const SizedBox(width: 8),
+                ShadButton.outline(
+                  key: const Key('models_ocr_unload_button'),
+                  size: ShadButtonSize.sm,
+                  leading: const Icon(Icons.eject_rounded, size: AppIconSize.control),
+                  onPressed: onUnloadModel,
+                  child: const Text('Unload'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

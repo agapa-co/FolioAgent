@@ -237,14 +237,47 @@ class OcrLanguagePack {
   int get hashCode => Object.hash(code, displayName, isInstalled, source);
 }
 
-/// Availability and capability report for the active platform [IOcrEngine].
+/// Availability and live runtime report for the active platform [IOcrEngine].
 class OcrEngineStatus {
   final bool isAvailable;
   final String engineName;
   final String? statusMessage;
   final List<OcrLanguagePack> availableLanguages;
 
-  const OcrEngineStatus({required this.isAvailable, required this.engineName, this.statusMessage, this.availableLanguages = const []});
+  /// Whether neural/VLM OCR weights or ONNX sessions are currently resident in memory.
+  final bool isModelLoaded;
+
+  /// Whether this OCR engine is actively recognizing a document/image right now.
+  final bool isProcessing;
+
+  /// Active execution backend label when known (e.g. `GPU`, `CPU`, `ONNX CPU`).
+  final String? activeBackend;
+
+  /// Timestamp of the most recent completed OCR pass in this session.
+  final DateTime? lastRecognizedAt;
+
+  /// Duration of the most recent completed OCR pass in this session.
+  final Duration? lastElapsed;
+
+  const OcrEngineStatus({
+    required this.isAvailable,
+    required this.engineName,
+    this.statusMessage,
+    this.availableLanguages = const [],
+    this.isModelLoaded = false,
+    this.isProcessing = false,
+    this.activeBackend,
+    this.lastRecognizedAt,
+    this.lastElapsed,
+  });
+
+  /// Short human-readable runtime state label for status badges.
+  String get runtimeStateLabel {
+    if (!isAvailable) return 'Unavailable';
+    if (isProcessing) return 'Working';
+    if (isModelLoaded) return 'Loaded';
+    return 'Ready';
+  }
 }
 
 /// User-configurable offline OCR settings.

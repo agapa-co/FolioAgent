@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -84,12 +85,28 @@ class OcriaNanoOcrEngine implements IOcrEngine {
   final EncodedImageDecoder? _encodedDecoder;
   final int intraOpThreads;
 
+  final StreamController<void> _statusChangesController = StreamController<void>.broadcast();
   OcriaNanoBundleInspection? _cachedInspection;
   IOnnxSession? _detSession;
   IOnnxSession? _routerSession;
   double _detThresh = _detDefaultThresh;
   final Map<String, _LoadedRecognizer> _recognizers = {};
+  bool _isProcessing = false;
+  DateTime? _lastRecognizedAt;
+  Duration? _lastElapsed;
   bool _disposed = false;
+
+  /// Emits whenever ONNX sessions load, close, or OCR recognition starts/finishes.
+  Stream<void> get statusChanges => _statusChangesController.stream;
+
+  /// Whether ONNX detection/routing/recognition sessions are currently resident in memory.
+  bool get isModelLoaded => _detSession != null || _routerSession != null || _recognizers.isNotEmpty;
+
+  void _notifyStatusChanged() {
+    if (!_disposed && !_statusChangesController.isClosed) {
+      _statusChangesController.add(null);
+    }
+  }
 
   OcriaNanoOcrEngine({
     required IOnnxRuntimeBackend backend,
@@ -139,11 +156,25 @@ class OcriaNanoOcrEngine implements IOcrEngine {
 
     final langs = _languagePacksForScripts(inspection.availableScripts);
     final profileLabel = inspection.isFull ? 'Full' : 'Core';
+    final loaded = isModelLoaded;
+    final lastTiming = _lastElapsed != null
+        ? ' · last scan ${_lastElapsed!.inMilliseconds < 1000 ? '${_lastElapsed!.inMilliseconds} ms' : '${(_lastElapsed!.inMilliseconds / 1000).toStringAsFixed(1)} s'}'
+        : '';
+    final statusMsg = _isProcessing
+        ? 'Recognizing with OCRia-nano ${inspection.version} $profileLabel (ONNX CPU)...'
+        : (loaded
+              ? 'Loaded in memory (ONNX CPU · ${inspection.availableScripts.join(', ')})$lastTiming'
+              : 'Ready offline (OCRia-nano ${inspection.version} $profileLabel · ${inspection.availableScripts.join(', ')})$lastTiming');
     return OcrEngineStatus(
       isAvailable: true,
-      engineName: engineName,
-      statusMessage: 'Ready offline (OCRia-nano ${inspection.version} $profileLabel · ${inspection.availableScripts.join(', ')})',
+      engineName: 'OCRia-nano ${inspection.version} $profileLabel (ONNX)',
+      statusMessage: statusMsg,
       availableLanguages: langs,
+      isModelLoaded: loaded,
+      isProcessing: _isProcessing,
+      activeBackend: 'ONNX CPU',
+      lastRecognizedAt: _lastRecognizedAt,
+      lastElapsed: _lastElapsed,
     );
   }
 
@@ -165,63 +196,74 @@ class OcriaNanoOcrEngine implements IOcrEngine {
     }
 
     final sw = Stopwatch()..start();
-    final rgb = await ImagePixelDecoder.decodeInput(input, encodedDecoder: _encodedDecoder);
-    await _ensureCoreSessionsLoaded(inspection);
+    _isProcessing = true;
+    _notifyStatusChanged();
+    try {
+      final rgb = await ImagePixelDecoder.decodeInput(input, encodedDecoder: _encodedDecoder);
+      await _ensureCoreSessionsLoaded(inspection);
 
-    // 1. Detect text line bounding boxes.
-    final lineBoxes = await _detectLines(rgb);
-    if (lineBoxes.isEmpty) {
+      // 1. Detect text line bounding boxes.
+      final lineBoxes = await _detectLines(rgb);
+      if (lineBoxes.isEmpty) {
+        sw.stop();
+        _lastRecognizedAt = DateTime.now().toUtc();
+        _lastElapsed = sw.elapsed;
+        return OcrResult(
+          fullText: '',
+          blocks: const [],
+          imageWidth: rgb.width,
+          imageHeight: rgb.height,
+          languageCode: _formatLanguageSummary(languages, inspection.availableScripts),
+          engineName: engineName,
+          elapsed: sw.elapsed,
+        );
+      }
+
+      // 2. Crop detected lines and run script + orientation router.
+      var crops = <RgbImage>[for (final box in lineBoxes) _cropLineBox(rgb, box)];
+
+      final routed = await _routeLines(crops, availableScripts: inspection.availableScripts, requestedLanguages: languages);
+      if (routed.flip180) {
+        crops = [for (final c in crops) c.rot90(2)];
+      }
+
+      // 3. Group line indices by routed script and run each recognizer in width-sorted batches.
+      final indicesByScript = <String, List<int>>{};
+      for (var i = 0; i < routed.scripts.length; i++) {
+        indicesByScript.putIfAbsent(routed.scripts[i], () => []).add(i);
+      }
+
+      final lineReads = List<OcriaLineRead?>.filled(lineBoxes.length, null);
+      for (final entry in indicesByScript.entries) {
+        final recognizer = await _getOrLoadRecognizer(inspection, entry.key);
+        if (recognizer == null) continue;
+        final batchCrops = [for (final idx in entry.value) crops[idx]];
+        final reads = await _recognizeLines(recognizer, batchCrops);
+        for (var j = 0; j < entry.value.length; j++) {
+          lineReads[entry.value[j]] = reads[j];
+        }
+      }
+
+      // 4. Assemble line reads into cohesive paragraph blocks with normalized [0..1] bboxes.
+      final blocks = _groupLinesIntoBlocks(boxes: lineBoxes, reads: lineReads, imageWidth: rgb.width, imageHeight: rgb.height);
+
       sw.stop();
+      _lastRecognizedAt = DateTime.now().toUtc();
+      _lastElapsed = sw.elapsed;
+      final fullText = blocks.map((b) => b.text).join('\n\n');
       return OcrResult(
-        fullText: '',
-        blocks: const [],
+        fullText: fullText,
+        blocks: blocks,
         imageWidth: rgb.width,
         imageHeight: rgb.height,
-        languageCode: _formatLanguageSummary(languages, inspection.availableScripts),
+        languageCode: _formatLanguageSummary(languages, routed.usedScripts),
         engineName: engineName,
         elapsed: sw.elapsed,
       );
+    } finally {
+      _isProcessing = false;
+      _notifyStatusChanged();
     }
-
-    // 2. Crop detected lines and run script + orientation router.
-    var crops = <RgbImage>[for (final box in lineBoxes) _cropLineBox(rgb, box)];
-
-    final routed = await _routeLines(crops, availableScripts: inspection.availableScripts, requestedLanguages: languages);
-    if (routed.flip180) {
-      crops = [for (final c in crops) c.rot90(2)];
-    }
-
-    // 3. Group line indices by routed script and run each recognizer in width-sorted batches.
-    final indicesByScript = <String, List<int>>{};
-    for (var i = 0; i < routed.scripts.length; i++) {
-      indicesByScript.putIfAbsent(routed.scripts[i], () => []).add(i);
-    }
-
-    final lineReads = List<OcriaLineRead?>.filled(lineBoxes.length, null);
-    for (final entry in indicesByScript.entries) {
-      final recognizer = await _getOrLoadRecognizer(inspection, entry.key);
-      if (recognizer == null) continue;
-      final batchCrops = [for (final idx in entry.value) crops[idx]];
-      final reads = await _recognizeLines(recognizer, batchCrops);
-      for (var j = 0; j < entry.value.length; j++) {
-        lineReads[entry.value[j]] = reads[j];
-      }
-    }
-
-    // 4. Assemble line reads into cohesive paragraph blocks with normalized [0..1] bboxes.
-    final blocks = _groupLinesIntoBlocks(boxes: lineBoxes, reads: lineReads, imageWidth: rgb.width, imageHeight: rgb.height);
-
-    sw.stop();
-    final fullText = blocks.map((b) => b.text).join('\n\n');
-    return OcrResult(
-      fullText: fullText,
-      blocks: blocks,
-      imageWidth: rgb.width,
-      imageHeight: rgb.height,
-      languageCode: _formatLanguageSummary(languages, routed.usedScripts),
-      engineName: engineName,
-      elapsed: sw.elapsed,
-    );
   }
 
   @override
@@ -229,9 +271,11 @@ class OcriaNanoOcrEngine implements IOcrEngine {
     _disposed = true;
     _cachedInspection = null;
     await _closeSessions();
+    await _statusChangesController.close();
   }
 
   Future<void> _closeSessions() async {
+    final hadSessions = isModelLoaded;
     final det = _detSession;
     _detSession = null;
     if (det != null) {
@@ -254,6 +298,9 @@ class OcriaNanoOcrEngine implements IOcrEngine {
       try {
         await r.session.close();
       } catch (_) {}
+    }
+    if (hadSessions) {
+      _notifyStatusChanged();
     }
   }
 

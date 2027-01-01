@@ -169,6 +169,8 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('models_role_ocr')));
       await tester.tap(find.byKey(const Key('models_role_ocr')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('models_active_ocr_status_card')), findsOneWidget);
+      expect(find.byKey(const Key('models_active_ocr_name')), findsOneWidget);
       expect(find.byKey(const Key('models_import_traineddata_button')), findsOneWidget);
       expect(find.byKey(const Key('models_custom_url_ocr_button')), findsOneWidget);
       expect(find.byKey(const Key('ocr_tier_filter_all')), findsOneWidget);

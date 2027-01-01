@@ -170,11 +170,32 @@ void main() {
       final input = OcrImageInput.bgraBitmap(pixels: bgra, width: 4, height: 4, sourceName: 'page1');
 
       // In auto mode with explicitly active VLM OCR model, VLM engine runs first.
+      final statusBefore = await composite.getStatus();
+      expect(statusBefore.isAvailable, isTrue);
+      expect(statusBefore.engineName, 'PaddleOCR-VL 1.8');
+      expect(statusBefore.isModelLoaded, isFalse);
+      expect(statusBefore.runtimeStateLabel, 'Ready');
+
       final resAuto = await composite.recognize(input);
       expect(runnerCalls, 1);
       expect(platformEngine.calls, 0);
       expect(resAuto.fullText, 'Line 1: Invoice #404\nLine 2: Total 500');
       expect(resAuto.blocks, hasLength(2));
+
+      // After recognition, status reports the model is loaded & working with timing metadata.
+      final statusAfter = await composite.getStatus();
+      expect(statusAfter.isAvailable, isTrue);
+      expect(statusAfter.engineName, 'PaddleOCR-VL 1.8');
+      expect(statusAfter.isModelLoaded, isTrue);
+      expect(statusAfter.isProcessing, isFalse);
+      expect(statusAfter.runtimeStateLabel, 'Loaded');
+      expect(statusAfter.lastRecognizedAt, isNotNull);
+
+      // Unloading releases resident weights and returns status to Ready.
+      await composite.unloadLoadedModels();
+      final statusUnloaded = await composite.getStatus();
+      expect(statusUnloaded.isModelLoaded, isFalse);
+      expect(statusUnloaded.runtimeStateLabel, 'Ready');
 
       // In platformDefault mode, platform engine runs first.
       pref = OcrEnginePreference.platformDefault;

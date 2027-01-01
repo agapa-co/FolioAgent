@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:folio_agent/domain/errors.dart';
 import 'package:folio_agent/domain/platform/i_ocr_engine.dart';
 import 'package:folio_agent/services/platform/ocr/ocria_nano_ocr_engine.dart';
@@ -14,7 +16,33 @@ class CompositeOcrEngine implements IOcrEngine {
   final IOcrEngine platformEngine;
   final OcrEnginePreference Function() preferenceProvider;
 
-  CompositeOcrEngine({this.vlmOcrEngine, required this.ocriaEngine, required this.platformEngine, required this.preferenceProvider});
+  CompositeOcrEngine({this.vlmOcrEngine, required this.ocriaEngine, required this.platformEngine, required this.preferenceProvider}) {
+    final vlm = vlmOcrEngine;
+    if (vlm != null) {
+      _vlmSub = vlm.statusChanges.listen((_) => _emitStatusChange());
+    }
+    _ocriaSub = ocriaEngine.statusChanges.listen((_) => _emitStatusChange());
+  }
+
+  final StreamController<void> _statusChangesController = StreamController<void>.broadcast();
+  StreamSubscription<void>? _vlmSub;
+  StreamSubscription<void>? _ocriaSub;
+
+  /// Broadcasts whenever any composed neural/VLM OCR engine loads, unloads, or runs.
+  Stream<void> get statusChanges => _statusChangesController.stream;
+
+  void _emitStatusChange() {
+    if (!_statusChangesController.isClosed) {
+      _statusChangesController.add(null);
+    }
+  }
+
+  /// Releases any resident VLM weights or ONNX OCR sessions from RAM without uninstalling them.
+  Future<void> unloadLoadedModels() async {
+    await vlmOcrEngine?.invalidateModelCache();
+    await ocriaEngine.invalidateBundleCache();
+    _emitStatusChange();
+  }
 
   @override
   String get engineName => switch (preferenceProvider()) {
@@ -71,7 +99,17 @@ class CompositeOcrEngine implements IOcrEngine {
       final st = statuses[i];
       if (st.isAvailable) {
         final msg = i == 0 ? st.statusMessage : '${st.statusMessage ?? 'Ready offline'} (fallback active)';
-        return OcrEngineStatus(isAvailable: true, engineName: st.engineName, statusMessage: msg, availableLanguages: mergedLangs);
+        return OcrEngineStatus(
+          isAvailable: true,
+          engineName: st.engineName,
+          statusMessage: msg,
+          availableLanguages: mergedLangs,
+          isModelLoaded: st.isModelLoaded,
+          isProcessing: st.isProcessing,
+          activeBackend: st.activeBackend,
+          lastRecognizedAt: st.lastRecognizedAt,
+          lastElapsed: st.lastElapsed,
+        );
       }
     }
 
@@ -112,6 +150,9 @@ class CompositeOcrEngine implements IOcrEngine {
 
   @override
   Future<void> dispose() async {
+    await _vlmSub?.cancel();
+    await _ocriaSub?.cancel();
+    await _statusChangesController.close();
     await vlmOcrEngine?.dispose();
     await ocriaEngine.dispose();
     await platformEngine.dispose();
