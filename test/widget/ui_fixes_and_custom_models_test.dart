@@ -12,6 +12,7 @@ import 'package:folio_agent/domain/ai/ai.dart';
 import 'package:folio_agent/domain/common/document_locator.dart';
 import 'package:folio_agent/domain/globals.dart';
 import 'package:folio_agent/domain/models/model_catalog_entry.dart';
+import 'package:folio_agent/domain/models/model_role.dart';
 import 'package:folio_agent/providers/providers.dart';
 import 'package:folio_agent/theme.dart';
 import 'package:folio_agent/ui/ink_kit.dart';
@@ -170,8 +171,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('models_import_traineddata_button')), findsOneWidget);
       expect(find.byKey(const Key('models_custom_url_ocr_button')), findsOneWidget);
+      expect(find.byKey(const Key('ocr_tier_filter_all')), findsOneWidget);
+      for (final tier in OcrHardwareTier.values) {
+        expect(find.byKey(Key('ocr_tier_filter_${tier.name}')), findsOneWidget);
+        expect(find.byKey(Key('ocr_tier_group_${tier.name}')), findsOneWidget);
+      }
       expect(find.byKey(Key('catalog_model_${VlmOcrCatalog.paddleOcrVl18GgufId}')), findsOneWidget);
+      expect(find.byKey(Key('catalog_model_${VlmOcrCatalog.lightOnOcr34bGgufId}')), findsOneWidget);
+      expect(find.byKey(Key('catalog_model_${VlmOcrCatalog.qwen3527bOcrGgufId}')), findsOneWidget);
       expect(find.textContaining('PaddleOCR-VL 1.8'), findsOneWidget);
+
+      // Tapping a tier pill filters down to that tier cleanly.
+      await tester.ensureVisible(find.byKey(const Key('ocr_tier_filter_high')));
+      await tester.tap(find.byKey(const Key('ocr_tier_filter_high')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ocr_tier_group_high')), findsOneWidget);
+      expect(find.byKey(const Key('ocr_tier_group_ultra')), findsNothing);
+      expect(find.byKey(Key('catalog_model_${VlmOcrCatalog.lightOnOcr34bGgufId}')), findsOneWidget);
+      expect(find.byKey(Key('catalog_model_${VlmOcrCatalog.chandraOcr2GgufId}')), findsOneWidget);
     });
 
     testWidgets('Accent color selector works in General Settings and toasts stay inverse monochrome', (tester) async {

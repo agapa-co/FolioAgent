@@ -6,6 +6,7 @@ import 'package:folio_agent/data/database/folio_database.dart';
 import 'package:folio_agent/data/repositories/drift_model_repository.dart';
 import 'package:folio_agent/domain/common/document_locator.dart';
 import 'package:folio_agent/domain/models/models.dart';
+import 'package:folio_agent/domain/platform/i_hardware_detector.dart';
 import 'package:folio_agent/domain/platform/i_ocr_engine.dart';
 import 'package:folio_agent/services/models/model_catalog_service.dart';
 import 'package:folio_agent/services/models/managers/vlm_ocr_model_manager.dart';
@@ -180,6 +181,97 @@ void main() {
       final resPlat = await composite.recognize(input);
       expect(platformEngine.calls, 1);
       expect(resPlat.fullText, 'platform text');
+    });
+
+    test('all 6 OCR hardware tiers are populated in built-in registry and models_catalog.json', () async {
+      final raw = await File('catalog/models_catalog.json').readAsString();
+      final hosted = ModelCatalogService.parseManifestJson(raw, minCatalogVersion: ModelCatalogService.builtInCatalogVersion);
+      expect(hosted, isNotNull);
+
+      final hostedById = {for (final e in hosted!) e.id: e};
+      final tieredBuiltIn = [
+        ...OcriaNanoCatalog.entries,
+        ...VlmOcrCatalog.entries,
+      ];
+
+      for (final tier in OcrHardwareTier.values) {
+        final inTier = tieredBuiltIn.where((e) => e.ocrTier == tier).toList();
+        expect(inTier, isNotEmpty, reason: 'Expected at least one predefined OCR model in tier ${tier.name}');
+        expect(inTier.where((e) => e.isTierPrimary), hasLength(1), reason: 'Expected exactly one default pick in tier ${tier.name}');
+      }
+
+      for (final entry in tieredBuiltIn) {
+        final remote = hostedById[entry.id];
+        expect(remote, isNotNull, reason: 'Missing ${entry.id} in catalog/models_catalog.json');
+        expect(entry.hasSameDownloadSpec(remote!), isTrue, reason: 'Download spec mismatch for ${entry.id}');
+        expect(remote.ocrTier, entry.ocrTier);
+        expect(remote.isTierPrimary, entry.isTierPrimary);
+        expect(remote.ocrPrompt, entry.ocrPrompt);
+      }
+    });
+
+    test('VlmGgufOcrEngine resolves per-model OCR prompts accurately', () {
+      ModelAsset makeAsset(String id, String arch, String name) => ModelAsset(
+        id: id,
+        name: name,
+        role: ModelRole.ocr,
+        format: ModelFormat.gguf,
+        modelPath: '/tmp/m.gguf',
+        tokenizerPath: '/tmp/mmproj.gguf',
+        modelSize: 1024,
+        modelArchitecture: arch,
+        installedAt: DateTime.utc(2026),
+      );
+
+      expect(VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.lightOnOcr308bGgufId, 'lightonocr-3-0.8b', 'LightOnOCR-3 0.8B')), '');
+      expect(VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.lightOnOcr34bGgufId, 'lightonocr-3-4b', 'LightOnOCR-3 4B')), '');
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.glmOcr09bGgufId, 'glm-ocr-0.9b', 'GLM-OCR')),
+        VlmGgufOcrEngine.glmOcrPrompt,
+      );
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.paddleOcrVl18GgufId, 'paddleocr-vl-1.8', 'PaddleOCR-VL 1.8')),
+        VlmGgufOcrEngine.defaultOcrPrompt,
+      );
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.deepSeekOcr3bGgufId, 'deepseek-ocr-3b', 'DeepSeek-OCR')),
+        VlmGgufOcrEngine.deepSeekOcrPrompt,
+      );
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.qwen359bOcrGgufId, 'qwen35-9b', 'Qwen 3.5 9B')),
+        VlmGgufOcrEngine.markdownOcrPrompt,
+      );
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset(VlmOcrCatalog.chandraOcr2GgufId, 'chandra-ocr-2', 'Chandra-OCR 2')),
+        VlmGgufOcrEngine.markdownOcrPrompt,
+      );
+      expect(
+        VlmGgufOcrEngine.resolvePromptForAsset(makeAsset('custom_local_1', 'qwen35', 'My Local Qwen3.5')),
+        VlmGgufOcrEngine.markdownOcrPrompt,
+      );
+    });
+
+    test('ModelMemoryGuard.recommendOcrTier maps device capabilities to Eco..Ultra tiers', () {
+      const gib = 1024 * 1024 * 1024;
+      HardwareCapabilities hw(int totalGiB, int availGiB, {int? vramGiB, bool lowMem = false}) => HardwareCapabilities(
+        totalRamBytes: totalGiB * gib,
+        availableRamBytes: availGiB * gib,
+        cpuCores: 8,
+        cpuArchitecture: 'x86_64',
+        isLowMemoryDevice: lowMem,
+        gpuBackends: vramGiB == null
+            ? const []
+            : [GpuBackendInfo(type: GpuBackendType.vulkan, deviceName: 'GPU', vramTotalBytes: vramGiB * gib, isDiscrete: true)],
+        platformSummary: 'Test',
+        detectedAt: DateTime.utc(2026),
+      );
+
+      expect(ModelMemoryGuard.recommendOcrTier(hardware: hw(4, 2, lowMem: true), isMobile: true), OcrHardwareTier.eco);
+      expect(ModelMemoryGuard.recommendOcrTier(hardware: hw(8, 5), isMobile: true), OcrHardwareTier.low);
+      expect(ModelMemoryGuard.recommendOcrTier(hardware: hw(12, 9), isMobile: true), OcrHardwareTier.medium);
+      expect(ModelMemoryGuard.recommendOcrTier(hardware: hw(16, 12), isMobile: false), OcrHardwareTier.high);
+      expect(ModelMemoryGuard.recommendOcrTier(hardware: hw(32, 24), isMobile: false), OcrHardwareTier.veryHigh);
+      expect(ModelMemoryGuard.recommendOcrTier(hardware: hw(64, 48, vramGiB: 24), isMobile: false), OcrHardwareTier.ultra);
     });
   });
 }

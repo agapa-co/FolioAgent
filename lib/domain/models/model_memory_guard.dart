@@ -206,6 +206,42 @@ abstract final class ModelMemoryGuard {
     return tips;
   }
 
+  /// Recommends the best predefined [OcrHardwareTier] for the detected host
+  /// memory, GPU/VRAM, and mobile vs. desktop profile without risking OOM kills.
+  static OcrHardwareTier recommendOcrTier({required HardwareCapabilities? hardware, bool isMobile = false}) {
+    if (hardware == null) {
+      return isMobile ? OcrHardwareTier.eco : OcrHardwareTier.medium;
+    }
+    const gib = 1024 * 1024 * 1024;
+    final totalGiB = hardware.totalRamBytes / gib;
+    final safeBudgetGiB = hardware.safeModelRamBudgetBytes(isMobile: isMobile) / gib;
+    final vramGiB = (hardware.preferredGpuBackend?.vramTotalBytes ?? 0) / gib;
+    final hasGpu = hardware.hasGpuAcceleration;
+
+    if (isMobile || hardware.isLowMemoryDevice) {
+      if (totalGiB >= 11.0 && safeBudgetGiB >= 4.2) return OcrHardwareTier.medium;
+      if (totalGiB >= 5.5 && safeBudgetGiB >= 1.8) return OcrHardwareTier.low;
+      return OcrHardwareTier.eco;
+    }
+
+    if ((totalGiB >= 48.0 && safeBudgetGiB >= 22.0) || vramGiB >= 22.0) {
+      return OcrHardwareTier.ultra;
+    }
+    if ((totalGiB >= 22.0 && safeBudgetGiB >= 9.5) || vramGiB >= 10.0) {
+      return OcrHardwareTier.veryHigh;
+    }
+    if ((totalGiB >= 14.0 && safeBudgetGiB >= 5.0) || (hasGpu && vramGiB >= 6.0)) {
+      return OcrHardwareTier.high;
+    }
+    if (totalGiB >= 7.5 && safeBudgetGiB >= 3.2) {
+      return OcrHardwareTier.medium;
+    }
+    if (totalGiB >= 5.5 && safeBudgetGiB >= 1.6) {
+      return OcrHardwareTier.low;
+    }
+    return OcrHardwareTier.eco;
+  }
+
   static String _formatGiB(int bytes) {
     if (bytes <= 0) return '0 MB';
     const gib = 1024 * 1024 * 1024;

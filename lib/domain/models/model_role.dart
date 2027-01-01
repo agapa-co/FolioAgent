@@ -84,5 +84,44 @@ enum ModelHardwareSuitability {
   };
 }
 
+/// Predefined hardware performance tier for curated offline OCR models.
+enum OcrHardwareTier {
+  eco,
+  low,
+  medium,
+  high,
+  veryHigh,
+  ultra;
+
+  String get storageKey => name;
+
+  String get displayName => switch (this) {
+    OcrHardwareTier.eco => 'Eco',
+    OcrHardwareTier.low => 'Low',
+    OcrHardwareTier.medium => 'Medium',
+    OcrHardwareTier.high => 'High',
+    OcrHardwareTier.veryHigh => 'Very High',
+    OcrHardwareTier.ultra => 'Ultra',
+  };
+
+  /// Concise hardware profile description shown in the tiered OCR catalog UI.
+  String get hardwareSummary => switch (this) {
+    OcrHardwareTier.eco => 'Any device · 2–4 GB RAM · CPU-only ONNX',
+    OcrHardwareTier.low => '6–8 GB RAM · Mobile & thin laptops',
+    OcrHardwareTier.medium => '8–16 GB RAM · Flagship mobile & laptops',
+    OcrHardwareTier.high => '16 GB RAM · Apple Silicon or 6–8 GB GPU',
+    OcrHardwareTier.veryHigh => '24–32 GB RAM · 10–16 GB GPU desktop',
+    OcrHardwareTier.ultra => '32–64+ GB RAM · 24 GB+ GPU workstation',
+  };
+
+  static OcrHardwareTier? fromStorageKey(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    for (final value in values) {
+      if (value.name == raw) return value;
+    }
+    return null;
+  }
+}
+
 /// Live lifecycle status of an explicit user-triggered model download.
 enum ModelDownloadStatus { idle, downloading, paused, verifying, completed, failed, cancelled }

@@ -24,6 +24,7 @@ import 'package:folio_agent/domain/common/document_locator.dart';
 import 'package:folio_agent/domain/errors.dart';
 import 'package:folio_agent/domain/models/models.dart';
 import 'package:folio_agent/domain/platform/i_file_picker.dart';
+import 'package:folio_agent/domain/platform/i_hardware_detector.dart';
 import 'package:folio_agent/domain/platform/i_local_model_runtime.dart';
 import 'package:folio_agent/domain/platform/i_ocr_engine.dart';
 import 'package:folio_agent/domain/platform_info.dart';
@@ -926,6 +927,8 @@ class ModelsScreen extends ConsumerWidget {
                 if (selectedRole == ModelRole.ocr)
                   _OcrRoleSection(
                     ocrConfig: ocrConfig,
+                    hardware: hardware,
+                    isMobile: isMobile,
                     installedOcrAssets: installedForRole,
                     activeOcrModelId: activeOcrModel?.id,
                     vlmOcrEntries: vlmOcrEntries,
@@ -934,7 +937,7 @@ class ModelsScreen extends ConsumerWidget {
                     downloads: downloads,
                     onActivateVlm: (asset) => unawaited(_activateModel(ref, asset)),
                     onDeactivateVlm: () => unawaited(ref.read(modelManagerControllerProvider.notifier).deactivateRole(ModelRole.ocr)),
-                    onDownloadPack: (entry) => unawaited(_downloadEntry(ref, entry)),
+                    onDownloadPack: (entry, suitability) => unawaited(_downloadEntry(ref, entry, suitability: suitability)),
                     onPauseDownload: (id) => ref.read(modelManagerControllerProvider.notifier).pauseDownload(id),
                     onCancelDownload: (id) => unawaited(ref.read(modelManagerControllerProvider.notifier).cancelDownload(id)),
                     onExportPack: (asset) => unawaited(_exportModel(ref, asset)),
@@ -1587,6 +1590,8 @@ class _PersistedDownloadTaskCard extends StatelessWidget {
 class _OcrRoleSection extends StatefulWidget {
   const _OcrRoleSection({
     required this.ocrConfig,
+    required this.hardware,
+    required this.isMobile,
     required this.installedOcrAssets,
     required this.activeOcrModelId,
     required this.vlmOcrEntries,
@@ -1603,6 +1608,8 @@ class _OcrRoleSection extends StatefulWidget {
   });
 
   final OcrConfig ocrConfig;
+  final HardwareCapabilities? hardware;
+  final bool isMobile;
   final List<ModelAsset> installedOcrAssets;
   final String? activeOcrModelId;
   final List<ModelCatalogEntry> vlmOcrEntries;
@@ -1611,7 +1618,7 @@ class _OcrRoleSection extends StatefulWidget {
   final Map<String, ModelDownloadProgress> downloads;
   final ValueChanged<ModelAsset> onActivateVlm;
   final VoidCallback onDeactivateVlm;
-  final ValueChanged<ModelCatalogEntry> onDownloadPack;
+  final void Function(ModelCatalogEntry entry, ModelHardwareSuitability? suitability) onDownloadPack;
   final ValueChanged<String> onPauseDownload;
   final ValueChanged<String> onCancelDownload;
   final ValueChanged<ModelAsset> onExportPack;
@@ -1624,6 +1631,7 @@ class _OcrRoleSection extends StatefulWidget {
 class _OcrRoleSectionState extends State<_OcrRoleSection> {
   final _packFilterController = TextEditingController();
   bool _showLicenseDetails = false;
+  OcrHardwareTier? _selectedTier;
   String _packQuery = '';
 
   @override
@@ -1632,12 +1640,50 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
     super.dispose();
   }
 
+  Map<OcrHardwareTier, List<ModelCatalogEntry>> _groupModelsByTier() {
+    final grouped = <OcrHardwareTier, List<ModelCatalogEntry>>{
+      for (final tier in OcrHardwareTier.values) tier: <ModelCatalogEntry>[],
+    };
+    for (final entry in widget.neuralOcrEntries) {
+      final tier = entry.ocrTier ?? OcrHardwareTier.eco;
+      grouped[tier]!.add(entry);
+    }
+    for (final entry in widget.vlmOcrEntries) {
+      final tier = entry.ocrTier ?? OcrHardwareTier.low;
+      grouped[tier]!.add(entry);
+    }
+    for (final list in grouped.values) {
+      list.sort((a, b) {
+        if (a.isTierPrimary != b.isTierPrimary) return a.isTierPrimary ? -1 : 1;
+        return 0;
+      });
+    }
+    return grouped;
+  }
+
+  ModelHardwareSuitability _evaluateSuitability(ModelCatalogEntry entry) {
+    final hw = widget.hardware;
+    if (hw != null) {
+      return ModelMemoryGuard.evaluateCatalogEntry(hardware: hw, entry: entry, isMobile: widget.isMobile).suitability;
+    }
+    return ModelHardwareSuitability.compatible;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ShadTheme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final activeLangs = widget.ocrConfig.effectiveLanguages.toSet();
     final installedIds = {for (final a in widget.installedOcrAssets) a.id};
+    final recommendedTier = ModelMemoryGuard.recommendOcrTier(hardware: widget.hardware, isMobile: widget.isMobile);
+    final groupedByTier = _groupModelsByTier();
+    final totalTieredCount = widget.neuralOcrEntries.length + widget.vlmOcrEntries.length;
+    final visibleTiers = _selectedTier != null
+        ? [_selectedTier!]
+        : [
+            for (final tier in OcrHardwareTier.values)
+              if (groupedByTier[tier]!.isNotEmpty) tier,
+          ];
 
     final normalizedQuery = _packQuery.trim().toLowerCase();
     final filteredCatalogEntries = normalizedQuery.isEmpty
@@ -1693,90 +1739,73 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
           ),
           const SizedBox(height: 16),
         ],
-        if (widget.vlmOcrEntries.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('Vision-Language OCR (GGUF)', style: textTheme.titleSmall!.copyWith(color: colors.mutedForeground)),
-                ),
-                Text('Apache-2.0 · llama.cpp', style: textTheme.labelMedium!.copyWith(color: colors.mutedForeground)),
-              ],
-            ),
-          ),
-          DecoratedBox(
+        if (totalTieredCount > 0) ...[
+          Column(
             key: const Key('models_vlm_ocr_catalog_card'),
-            decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(AppRadii.xl)),
-            child: Column(
-              children: [
-                for (var i = 0; i < widget.vlmOcrEntries.length; i++) ...[
-                  if (i > 0) Divider(height: 1, thickness: 1, color: colors.border),
-                  _CompactOcrPackRow(
-                    entry: widget.vlmOcrEntries[i],
-                    isInstalled: installedIds.contains(widget.vlmOcrEntries[i].id),
-                    downloadProgress: widget.downloads[widget.vlmOcrEntries[i].id],
-                    onDownload: () => widget.onDownloadPack(widget.vlmOcrEntries[i]),
-                    onPause: () => widget.onPauseDownload(widget.vlmOcrEntries[i].id),
-                    onCancel: () => widget.onCancelDownload(widget.vlmOcrEntries[i].id),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
-          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text('Neural ONNX OCR (OCRia-nano 1.5)', style: textTheme.titleSmall!.copyWith(color: colors.mutedForeground)),
-              ),
-              ShadButton.ghost(
-                key: const Key('models_ocria_license_toggle'),
-                size: ShadButtonSize.sm,
-                leading: const Icon(Icons.info_outline_rounded, size: AppIconSize.inline),
-                onPressed: () => setState(() => _showLicenseDetails = !_showLicenseDetails),
-                child: Text(_showLicenseDetails ? 'Hide license' : 'RAIL-M license'),
-              ),
-            ],
-          ),
-        ),
-        if (_showLicenseDetails) ...[
-          DecoratedBox(
-            key: const Key('models_ocria_license_notice'),
-            decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(AppRadii.lg)),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(12),
-              child: Text(
-                '${OcriaNanoCatalog.licenseName}: ${OcriaNanoCatalog.licenseSummary}',
-                style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-        ] else
-          const SizedBox(key: Key('models_ocria_license_notice'), height: 0),
-        DecoratedBox(
-          decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(AppRadii.xl)),
-          child: Column(
-            children: [
-              for (var i = 0; i < widget.neuralOcrEntries.length; i++) ...[
-                if (i > 0) Divider(height: 1, thickness: 1, color: colors.border),
-                _CompactOcrPackRow(
-                  entry: widget.neuralOcrEntries[i],
-                  isInstalled: installedIds.contains(widget.neuralOcrEntries[i].id),
-                  downloadProgress: widget.downloads[widget.neuralOcrEntries[i].id],
-                  onDownload: () => widget.onDownloadPack(widget.neuralOcrEntries[i]),
-                  onPause: () => widget.onPauseDownload(widget.neuralOcrEntries[i].id),
-                  onCancel: () => widget.onCancelDownload(widget.neuralOcrEntries[i].id),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 10),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Offline OCR by hardware tier', style: textTheme.titleSmall!.copyWith(color: colors.mutedForeground)),
+                    InkWell(
+                      key: const Key('ocr_recommended_tier_chip'),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      onTap: () => setState(() {
+                        _selectedTier = _selectedTier == recommendedTier ? null : recommendedTier;
+                      }),
+                      child: StatusPill(
+                        label: 'Recommended: ${recommendedTier.displayName}',
+                        icon: Icons.auto_awesome_rounded,
+                        tone: StatusPillTone.primary,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              HorizontalPillStrip(
+                padding: EdgeInsetsDirectional.zero,
+                showScrollButtons: false,
+                children: [
+                  _OcrTierFilterChip(
+                    key: const Key('ocr_tier_filter_all'),
+                    label: 'All ($totalTieredCount)',
+                    selected: _selectedTier == null,
+                    onTap: () => setState(() => _selectedTier = null),
+                  ),
+                  for (final tier in OcrHardwareTier.values)
+                    if (groupedByTier[tier]!.isNotEmpty)
+                      _OcrTierFilterChip(
+                        key: Key('ocr_tier_filter_${tier.name}'),
+                        label: tier.displayName,
+                        selected: _selectedTier == tier,
+                        isRecommended: tier == recommendedTier,
+                        onTap: () => setState(() {
+                          _selectedTier = _selectedTier == tier ? null : tier;
+                        }),
+                      ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              for (final tier in visibleTiers) ...[
+                _buildTierSection(
+                  context: context,
+                  tier: tier,
+                  entries: groupedByTier[tier]!,
+                  isRecommendedTier: tier == recommendedTier,
+                  installedIds: installedIds,
+                ),
+                const SizedBox(height: 14),
               ],
             ],
           ),
-        ),
-        const SizedBox(height: 16),
+        ],
+        const SizedBox(height: 2),
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
           child: Row(
@@ -1836,8 +1865,9 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
                   _CompactOcrPackRow(
                     entry: filteredCatalogEntries[i],
                     isInstalled: installedIds.contains(filteredCatalogEntries[i].id),
+                    suitability: ModelHardwareSuitability.compatible,
                     downloadProgress: widget.downloads[filteredCatalogEntries[i].id],
-                    onDownload: () => widget.onDownloadPack(filteredCatalogEntries[i]),
+                    onDownload: () => widget.onDownloadPack(filteredCatalogEntries[i], ModelHardwareSuitability.compatible),
                     onPause: () => widget.onPauseDownload(filteredCatalogEntries[i].id),
                     onCancel: () => widget.onCancelDownload(filteredCatalogEntries[i].id),
                   ),
@@ -1846,6 +1876,163 @@ class _OcrRoleSectionState extends State<_OcrRoleSection> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildTierSection({
+    required BuildContext context,
+    required OcrHardwareTier tier,
+    required List<ModelCatalogEntry> entries,
+    required bool isRecommendedTier,
+    required Set<String> installedIds,
+  }) {
+    final colors = ShadTheme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isEco = tier == OcrHardwareTier.eco;
+
+    return Column(
+      key: Key('ocr_tier_group_${tier.name}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(4, 2, 4, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(tier.displayName, style: textTheme.titleSmall!.copyWith(color: colors.foreground)),
+                    if (isRecommendedTier)
+                      const StatusPill(label: 'For this device', icon: Icons.verified_rounded, tone: StatusPillTone.primary, filled: true),
+                    Text(tier.hardwareSummary, style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground)),
+                  ],
+                ),
+              ),
+              if (isEco)
+                ShadButton.ghost(
+                  key: const Key('models_ocria_license_toggle'),
+                  size: ShadButtonSize.sm,
+                  leading: const Icon(Icons.info_outline_rounded, size: AppIconSize.inline),
+                  onPressed: () => setState(() => _showLicenseDetails = !_showLicenseDetails),
+                  child: Text(_showLicenseDetails ? 'Hide license' : 'RAIL-M'),
+                ),
+            ],
+          ),
+        ),
+        if (isEco && _showLicenseDetails) ...[
+          DecoratedBox(
+            key: const Key('models_ocria_license_notice'),
+            decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(AppRadii.lg)),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.all(12),
+              child: Text(
+                '${OcriaNanoCatalog.licenseName}: ${OcriaNanoCatalog.licenseSummary}',
+                style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ] else if (isEco)
+          const SizedBox(key: Key('models_ocria_license_notice'), height: 0),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: BorderRadius.circular(AppRadii.xl),
+            border: isRecommendedTier ? Border.all(color: colors.primary.withValues(alpha: 0.35), width: 1) : null,
+          ),
+          child: Column(
+            children: [
+              for (var i = 0; i < entries.length; i++) ...[
+                if (i > 0) Divider(height: 1, thickness: 1, color: colors.border),
+                Builder(
+                  builder: (context) {
+                    final entry = entries[i];
+                    final suitability = _evaluateSuitability(entry);
+                    return _CompactOcrPackRow(
+                      entry: entry,
+                      isInstalled: installedIds.contains(entry.id),
+                      suitability: suitability,
+                      emphasizePrimaryAction: isRecommendedTier && entry.isTierPrimary,
+                      downloadProgress: widget.downloads[entry.id],
+                      onDownload: () => widget.onDownloadPack(entry, suitability),
+                      onPause: () => widget.onPauseDownload(entry.id),
+                      onCancel: () => widget.onCancelDownload(entry.id),
+                    );
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OcrTierFilterChip extends StatelessWidget {
+  const _OcrTierFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    this.isRecommended = false,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool isRecommended;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ShadTheme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      excludeSemantics: true,
+      label: isRecommended ? '$label (recommended)' : label,
+      child: Material(
+        color: selected ? colors.primary : colors.card,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36, minWidth: 44),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isRecommended) ...[
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 13,
+                      color: selected ? colors.primaryForeground : colors.primary,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Text(
+                    label,
+                    style: textTheme.labelMedium!.copyWith(
+                      color: selected ? colors.primaryForeground : colors.foreground,
+                      leadingDistribution: TextLeadingDistribution.even,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1871,6 +2058,8 @@ class _CompactInstalledOcrRow extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final isNeural = asset.format == ModelFormat.onnx;
     final isVlm = asset.format == ModelFormat.gguf;
+    final catalogEntry = ModelCatalogRegistry.findById(asset.id);
+    final tierLabel = catalogEntry?.ocrTier?.displayName;
 
     return Padding(
       key: Key('installed_ocr_pack_${asset.id}'),
@@ -1891,9 +2080,9 @@ class _CompactInstalledOcrRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   isVlm
-                      ? '${formatByteSize(asset.modelSize)} · GGUF VLM · 109+ languages'
+                      ? '${formatByteSize(asset.modelSize)} · GGUF VLM${tierLabel != null ? ' · $tierLabel tier' : ''}'
                       : (isNeural
-                            ? '${formatByteSize(asset.modelSize)} · ONNX · Auto-routed'
+                            ? '${formatByteSize(asset.modelSize)} · ONNX · Eco tier'
                             : '${OcrLanguagePackManager.languageCodeForAsset(asset)} · ${formatByteSize(asset.modelSize)}'),
                   style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground, fontFeatures: const [FontFeature.tabularFigures()]),
                   maxLines: 1,
@@ -1935,6 +2124,8 @@ class _CompactOcrPackRow extends StatelessWidget {
   const _CompactOcrPackRow({
     required this.entry,
     required this.isInstalled,
+    required this.suitability,
+    this.emphasizePrimaryAction = false,
     required this.downloadProgress,
     required this.onDownload,
     required this.onPause,
@@ -1943,6 +2134,8 @@ class _CompactOcrPackRow extends StatelessWidget {
 
   final ModelCatalogEntry entry;
   final bool isInstalled;
+  final ModelHardwareSuitability suitability;
+  final bool emphasizePrimaryAction;
   final ModelDownloadProgress? downloadProgress;
   final VoidCallback onDownload;
   final VoidCallback onPause;
@@ -1957,6 +2150,7 @@ class _CompactOcrPackRow extends StatelessWidget {
     final isFailed = downloadProgress?.status == ModelDownloadStatus.failed;
     final isNeural = entry.format == ModelFormat.onnx;
     final isVlm = entry.format == ModelFormat.gguf;
+    final isTieredModel = isVlm || isNeural;
     final variantBadge = isVlm
         ? (entry.parameterLabel ?? 'GGUF')
         : (entry.architecture.contains('best')
@@ -1964,10 +2158,10 @@ class _CompactOcrPackRow extends StatelessWidget {
               : (entry.architecture.contains('fast')
                     ? 'Fast'
                     : (entry.id == OcriaNanoCatalog.fullId ? 'Full' : (isNeural ? 'Core' : null))));
-    final subtitle = isVlm
-        ? '${formatByteSize(entry.sizeBytes)} · ~${formatByteSize(entry.estimatedRamBytes)} RAM · ${entry.languagesSummary}'
+    final specsLine = isVlm
+        ? '${formatByteSize(entry.sizeBytes)} · ~${formatByteSize(entry.estimatedRamBytes)} RAM · ${entry.license}'
         : (isNeural
-              ? '${formatByteSize(entry.sizeBytes)} · ${entry.languagesSummary}'
+              ? '${formatByteSize(entry.sizeBytes)} · ~${formatByteSize(entry.estimatedRamBytes)} RAM · INT8 ONNX'
               : '${entry.ocrLanguageCode ?? entry.architecture} · ${formatByteSize(entry.sizeBytes)} · ${entry.quantization}');
 
     return Padding(
@@ -1977,42 +2171,67 @@ class _CompactOcrPackRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                isVlm ? Icons.visibility_rounded : (isNeural ? Icons.auto_awesome_rounded : Icons.translate_rounded),
-                size: AppIconSize.control,
-                color: colors.mutedForeground,
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 2),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: entry.isTierPrimary ? colors.primary.withValues(alpha: 0.12) : colors.secondary,
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.all(7),
+                    child: Icon(
+                      isVlm ? Icons.visibility_rounded : (isNeural ? Icons.auto_awesome_rounded : Icons.translate_rounded),
+                      size: AppIconSize.control,
+                      color: entry.isTierPrimary ? colors.primary : colors.mutedForeground,
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(entry.name, style: textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                        if (variantBadge != null) ...[
-                          const SizedBox(width: 8),
-                          StatusPill(label: variantBadge, tone: StatusPillTone.neutral),
-                        ],
+                        Text(entry.name, style: textTheme.titleSmall),
+                        if (entry.isTierPrimary) const StatusPill(label: 'Default', tone: StatusPillTone.primary),
+                        if (variantBadge != null) StatusPill(label: variantBadge, tone: StatusPillTone.neutral),
+                        if (isVlm && suitability == ModelHardwareSuitability.tightRam)
+                          const StatusPill(label: 'Tight RAM', tone: StatusPillTone.warning),
+                        if (isVlm && suitability == ModelHardwareSuitability.exceedsRam)
+                          const StatusPill(label: 'Exceeds RAM', tone: StatusPillTone.destructive),
                       ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      subtitle,
-                      style: textTheme.bodySmall!.copyWith(
+                      specsLine,
+                      style: textTheme.labelMedium!.copyWith(
                         color: colors.mutedForeground,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (isTieredModel && entry.description.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        entry.description,
+                        style: textTheme.bodySmall!.copyWith(color: colors.mutedForeground),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               if (isInstalled)
                 const StatusPill(label: 'Installed', icon: Icons.check_circle_rounded, tone: StatusPillTone.success)
               else if (isDownloading) ...[
@@ -2033,7 +2252,15 @@ class _CompactOcrPackRow extends StatelessWidget {
                   icon: Icon(Icons.close_rounded, size: AppIconSize.control, color: colors.destructive),
                   onPressed: onCancel,
                 ),
-              ] else
+              ] else if (emphasizePrimaryAction)
+                ShadButton(
+                  key: Key('catalog_download_${entry.id}'),
+                  size: ShadButtonSize.sm,
+                  leading: const Icon(Icons.download_rounded, size: AppIconSize.inline),
+                  onPressed: onDownload,
+                  child: const Text('Install'),
+                )
+              else
                 ShadButton.secondary(
                   key: Key('catalog_download_${entry.id}'),
                   size: ShadButtonSize.sm,

@@ -294,7 +294,7 @@ Future<void> _openOcrEnginePreferenceDialog(BuildContext context, WidgetRef ref,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Choose whether to prefer Vision-Language GGUF OCR (PaddleOCR-VL), OCRia-nano ONNX, or platform/Tesseract OCR.',
+            'Choose whether to prefer Vision-Language GGUF OCR (LightOnOCR, GLM-OCR, dots.ocr, Qwen 3.5, etc.), OCRia-nano ONNX, or platform/Tesseract OCR.',
             style: Theme.of(dialogContext).textTheme.bodySmall,
           ),
           const SizedBox(height: 8),

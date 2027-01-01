@@ -62,6 +62,9 @@ class ModelCatalogEntry {
   final String? tokenizerSha256;
   final String? parameterLabel;
   final String? ocrLanguageCode;
+  final OcrHardwareTier? ocrTier;
+  final bool isTierPrimary;
+  final String? ocrPrompt;
   final List<ModelBundleFile>? bundleFiles;
 
   const ModelCatalogEntry({
@@ -88,6 +91,9 @@ class ModelCatalogEntry {
     this.tokenizerSha256,
     this.parameterLabel,
     this.ocrLanguageCode,
+    this.ocrTier,
+    this.isTierPrimary = false,
+    this.ocrPrompt,
     this.bundleFiles,
   });
 
@@ -139,6 +145,9 @@ class ModelCatalogEntry {
     if (tokenizerSha256 != null) 'tokenizerSha256': tokenizerSha256,
     if (parameterLabel != null) 'parameterLabel': parameterLabel,
     if (ocrLanguageCode != null) 'ocrLanguageCode': ocrLanguageCode,
+    if (ocrTier != null) 'ocrTier': ocrTier!.storageKey,
+    if (isTierPrimary) 'isTierPrimary': true,
+    if (ocrPrompt != null) 'ocrPrompt': ocrPrompt,
     if (bundleFiles != null) 'bundleFiles': [for (final f in bundleFiles!) f.toJson()],
   };
 
@@ -204,6 +213,9 @@ class ModelCatalogEntry {
       tokenizerSha256: (tokSha == null || tokSha.isEmpty) ? null : tokSha.toLowerCase(),
       parameterLabel: (raw['parameterLabel'] as String?)?.trim(),
       ocrLanguageCode: (raw['ocrLanguageCode'] as String?)?.trim(),
+      ocrTier: OcrHardwareTier.fromStorageKey((raw['ocrTier'] as String?)?.trim()),
+      isTierPrimary: raw['isTierPrimary'] == true,
+      ocrPrompt: raw['ocrPrompt'] is String ? raw['ocrPrompt'] as String : null,
       bundleFiles: bundleFiles,
     );
   }
@@ -729,6 +741,8 @@ abstract final class OcriaNanoCatalog {
       maxSequenceLength: 0,
       recommendedProfile: SearchPerformanceProfile.balanced,
       downloadUrl: '$baseUrl/config.json',
+      ocrTier: OcrHardwareTier.eco,
+      isTierPrimary: true,
       bundleFiles: coreFiles,
     ),
     ModelCatalogEntry(
@@ -747,6 +761,7 @@ abstract final class OcriaNanoCatalog {
       maxSequenceLength: 0,
       recommendedProfile: SearchPerformanceProfile.highQuality,
       downloadUrl: '$baseUrl/config.json',
+      ocrTier: OcrHardwareTier.eco,
       bundleFiles: fullFiles,
     ),
   ];
@@ -759,13 +774,54 @@ abstract final class OcriaNanoCatalog {
   }
 }
 
-/// Curated opt-in Vision-Language OCR models executed locally via `llama.cpp`
-/// multimodal projector (`mmproj`) support (`llamadart`).
+/// Curated opt-in Vision-Language OCR models across Low, Medium, High, Very High,
+/// and Ultra hardware tiers, executed locally via `llama.cpp` multimodal projector
+/// (`mmproj`) support (`llamadart`).
 ///
 /// Never downloaded automatically.
 abstract final class VlmOcrCatalog {
+  static const String markdownPrompt =
+      'Extract and transcribe all text, tables, and formulas from this document image verbatim in Markdown. '
+      'Preserve the original language, script, and reading order without translating or summarizing.';
+
+  // Low tier (6–8 GB RAM · Mobile & thin laptops)
+  static const String lightOnOcr308bGgufId = 'ocr-lightonocr-3-0.8b-gguf';
+  static const String glmOcr09bGgufId = 'ocr-glm-ocr-0.9b-gguf';
   static const String paddleOcrVl18GgufId = 'ocr-paddleocr-vl-1.8-gguf';
+
+  // Medium tier (8–16 GB RAM · Flagship mobile & laptops)
+  static const String dotsOcr3bGgufId = 'ocr-dots-ocr-3b-gguf';
+  static const String qwen352bOcrGgufId = 'ocr-qwen3.5-2b-gguf';
+  static const String deepSeekOcr3bGgufId = 'ocr-deepseek-ocr-3b-gguf';
+
+  // High tier (16 GB RAM · Apple Silicon or 6–8 GB GPU)
+  static const String lightOnOcr34bGgufId = 'ocr-lightonocr-3-4b-gguf';
+  static const String qianfanOcr4bGgufId = 'ocr-qianfan-ocr-4b-gguf';
+  static const String chandraOcr2GgufId = 'ocr-chandra-ocr-2-gguf';
+
+  // Very High tier (24–32 GB RAM · 10–16 GB GPU desktop)
+  static const String qwen359bOcrGgufId = 'ocr-qwen3.5-9b-gguf';
+  static const String olmOcr27bGgufId = 'ocr-olmocr-2-7b-gguf';
+
+  // Ultra tier (32–64+ GB RAM · 24 GB+ GPU workstation)
+  static const String qwen3527bOcrGgufId = 'ocr-qwen3.5-27b-gguf';
+  static const String gemma426bMoeOcrGgufId = 'ocr-gemma-4-26b-a4b-gguf';
+  static const String gemma431bOcrGgufId = 'ocr-gemma-4-31b-gguf';
+
+  static const String _lightOn08bBase = 'https://huggingface.co/richardyoung/LightOnOCR-3-0.8B-GGUF/resolve/main';
+  static const String _glmOcrBase = 'https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/main';
   static const String paddleOcrVl18BaseUrl = 'https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/main';
+  static const String _dotsOcrBase = 'https://huggingface.co/ggml-org/dots.ocr-GGUF/resolve/main';
+  static const String _qwen352bBase = 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main';
+  static const String _deepSeekOcrBase = 'https://huggingface.co/ggml-org/DeepSeek-OCR-GGUF/resolve/main';
+  static const String _lightOn4bBase = 'https://huggingface.co/richardyoung/LightOnOCR-3-4B-GGUF/resolve/main';
+  static const String _qianfanOcrBase = 'https://huggingface.co/ggml-org/Qianfan-OCR-GGUF/resolve/main';
+  static const String _chandra2Base = 'https://huggingface.co/mradermacher/chandra-ocr-2-GGUF/resolve/main';
+  static const String _qwen359bBase = 'https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main';
+  static const String _olmOcr27bBase = 'https://huggingface.co/lmstudio-community/olmOCR-2-7B-1025-GGUF/resolve/main';
+  static const String _qwen3527bBase = 'https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/main';
+  static const String _gemma426bBase = 'https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main';
+  static const String _gemma431bBase = 'https://huggingface.co/unsloth/gemma-4-31B-it-GGUF/resolve/main';
 
   static const List<ModelBundleFile> paddleOcrVl18Files = [
     ModelBundleFile(
@@ -783,11 +839,81 @@ abstract final class VlmOcrCatalog {
   static const int paddleOcrVl18SizeBytes = 1906311168;
 
   static const List<ModelCatalogEntry> entries = [
+    // ── Low Tier ──────────────────────────────────────────────────────────────
+    ModelCatalogEntry(
+      id: lightOnOcr308bGgufId,
+      name: 'LightOnOCR-3 0.8B (Q8_0 · GGUF)',
+      description:
+          'Fast end-to-end full-page Markdown OCR built on Qwen3.5 vision — handles tables, math, multi-column reading order & RTL cleanly on 6–8 GB devices.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'lightonocr-3-0.8b',
+      quantization: 'Q8_0 + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: 'Multilingual (English, European, Persian/Arabic RTL, CJK · tables & math)',
+      parameterLabel: '0.8B',
+      sizeBytes: 1016830752,
+      estimatedRamBytes: 1650 * 1024 * 1024,
+      maxSequenceLength: 16384,
+      recommendedProfile: SearchPerformanceProfile.fast,
+      downloadUrl: '$_lightOn08bBase/LightOnOCR-3-0.8B-Q8_0.gguf',
+      ocrTier: OcrHardwareTier.low,
+      isTierPrimary: true,
+      ocrPrompt: '',
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'LightOnOCR-3-0.8B-Q8_0.gguf',
+          downloadUrl: '$_lightOn08bBase/LightOnOCR-3-0.8B-Q8_0.gguf',
+          sizeBytes: 811843808,
+          expectedSha256: '0d79549e53eb328c2d9fb52729cbbad0b274e7ffe97b12a8dc474613de3aba1b',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-LightOnOCR-3-0.8B-F16.gguf',
+          downloadUrl: '$_lightOn08bBase/mmproj-LightOnOCR-3-0.8B-F16.gguf',
+          sizeBytes: 204986944,
+          expectedSha256: '8d9c237ec8ac54b73f17f760f452b5d058c3ab472391ccaa0131705744017cdb',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: glmOcr09bGgufId,
+      name: 'GLM-OCR 0.9B (Q8_0 · GGUF)',
+      description:
+          'Top-scoring compact MIT-licensed OCR parser (~94.6 OmniDocBench) from ggml-org, strong on dense tables, formulas, receipts & natural-scene photos.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'glm-ocr-0.9b',
+      quantization: 'Q8_0 + Q8_0 mmproj',
+      license: 'MIT',
+      languagesSummary: 'English, Chinese, European, Russian, Japanese & Korean · tables & photos',
+      parameterLabel: '0.9B',
+      sizeBytes: 1434837056,
+      estimatedRamBytes: 2150 * 1024 * 1024,
+      maxSequenceLength: 16384,
+      recommendedProfile: SearchPerformanceProfile.balanced,
+      downloadUrl: '$_glmOcrBase/GLM-OCR-Q8_0.gguf',
+      ocrTier: OcrHardwareTier.low,
+      ocrPrompt: 'Text Recognition:',
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'GLM-OCR-Q8_0.gguf',
+          downloadUrl: '$_glmOcrBase/GLM-OCR-Q8_0.gguf',
+          sizeBytes: 950433408,
+          expectedSha256: '45bc244a6446aff850521dc41f18bc8d7105ad5f0c2c8c28af04e7cc4f4d50b1',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-GLM-OCR-Q8_0.gguf',
+          downloadUrl: '$_glmOcrBase/mmproj-GLM-OCR-Q8_0.gguf',
+          sizeBytes: 484403648,
+          expectedSha256: '9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f',
+        ),
+      ],
+    ),
     ModelCatalogEntry(
       id: paddleOcrVl18GgufId,
       name: 'PaddleOCR-VL 1.8 (0.9B · GGUF)',
       description:
-          'High-accuracy 0.9B multilingual vision-language OCR model (text, tables, formulas, handwriting & RTL scripts) executed offline via llama.cpp.',
+          '0.9B multilingual vision-language OCR model (text, tables, formulas, handwriting & RTL scripts) executed offline via llama.cpp.',
       role: ModelRole.ocr,
       format: ModelFormat.gguf,
       architecture: 'paddleocr-vl-1.8',
@@ -800,7 +926,395 @@ abstract final class VlmOcrCatalog {
       maxSequenceLength: 16384,
       recommendedProfile: SearchPerformanceProfile.highQuality,
       downloadUrl: '$paddleOcrVl18BaseUrl/PaddleOCR-VL-1.8-GGUF.gguf',
+      ocrTier: OcrHardwareTier.low,
+      ocrPrompt: 'OCR:',
       bundleFiles: paddleOcrVl18Files,
+    ),
+
+    // ── Medium Tier ───────────────────────────────────────────────────────────
+    ModelCatalogEntry(
+      id: dotsOcr3bGgufId,
+      name: 'dots.ocr 3B (Q8_0 · GGUF)',
+      description:
+          'Purpose-built 100+ language end-to-end document parser from ggml-org uniting layout order, tables, formulas, and strong RTL / low-resource script OCR.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'dots.ocr-3b',
+      quantization: 'Q8_0 + Q8_0 mmproj',
+      license: 'MIT',
+      languagesSummary: '100+ languages (English, Persian, Arabic, Hebrew, European, CJK · layouts & tables)',
+      parameterLabel: '3B',
+      sizeBytes: 3238598784,
+      estimatedRamBytes: 4100 * 1024 * 1024,
+      maxSequenceLength: 16384,
+      recommendedProfile: SearchPerformanceProfile.balanced,
+      downloadUrl: '$_dotsOcrBase/dots.ocr-Q8_0.gguf',
+      ocrTier: OcrHardwareTier.medium,
+      isTierPrimary: true,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'dots.ocr-Q8_0.gguf',
+          downloadUrl: '$_dotsOcrBase/dots.ocr-Q8_0.gguf',
+          sizeBytes: 1894530272,
+          expectedSha256: '6f2db1a75215893760b7c7185d52f11715d2e0cb7bff9cefd3f6d409fa1de7e9',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-dots.ocr-Q8_0.gguf',
+          downloadUrl: '$_dotsOcrBase/mmproj-dots.ocr-Q8_0.gguf',
+          sizeBytes: 1344068512,
+          expectedSha256: '20d3d35bea3a64ead0b4b213f8db0de136e174bb5b75b8e85786c51e8e822423',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: qwen352bOcrGgufId,
+      name: 'Qwen 3.5 2B Vision OCR (Q4_K_M · GGUF)',
+      description:
+          'Lightweight 2B natively multimodal Qwen 3.5 model with 201-language coverage — crisp on Persian/Arabic RTL, mixed-script scans, and mobile/laptop RAM.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'qwen35-2b',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: '201 languages (English, Persian, Arabic, European, CJK · mixed RTL/LTR)',
+      parameterLabel: '2B',
+      sizeBytes: 1949063104,
+      estimatedRamBytes: 2950 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.balanced,
+      downloadUrl: '$_qwen352bBase/Qwen3.5-2B-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.medium,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'Qwen3.5-2B-Q4_K_M.gguf',
+          downloadUrl: '$_qwen352bBase/Qwen3.5-2B-Q4_K_M.gguf',
+          sizeBytes: 1280835840,
+          expectedSha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-F16.gguf',
+          downloadUrl: '$_qwen352bBase/mmproj-F16.gguf',
+          sizeBytes: 668227264,
+          expectedSha256: '7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: deepSeekOcr3bGgufId,
+      name: 'DeepSeek-OCR 3B (Q8_0 · GGUF)',
+      description:
+          'Token-efficient 3B document OCR parser from ggml-org engineered for dense multi-column pages, financial tables, and long technical documents.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'deepseek-ocr-3b',
+      quantization: 'Q8_0 + Q8_0 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: 'Multilingual (English, Chinese, European, Arabic · dense PDFs & tables)',
+      parameterLabel: '3B',
+      sizeBytes: 3573996480,
+      estimatedRamBytes: 4450 * 1024 * 1024,
+      maxSequenceLength: 16384,
+      recommendedProfile: SearchPerformanceProfile.balanced,
+      downloadUrl: '$_deepSeekOcrBase/DeepSeek-OCR-Q8_0.gguf',
+      ocrTier: OcrHardwareTier.medium,
+      ocrPrompt: 'Convert the document to markdown.',
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'DeepSeek-OCR-Q8_0.gguf',
+          downloadUrl: '$_deepSeekOcrBase/DeepSeek-OCR-Q8_0.gguf',
+          sizeBytes: 3126139712,
+          expectedSha256: '81ede3e256230707dccf7fa052570c3a939d57db99de655f43cbb1a830d14d92',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-DeepSeek-OCR-Q8_0.gguf',
+          downloadUrl: '$_deepSeekOcrBase/mmproj-DeepSeek-OCR-Q8_0.gguf',
+          sizeBytes: 447856768,
+          expectedSha256: '786c9b5159898de3d1d94a102836df559fed0bcf09f41a32f62c3219b0e278e0',
+        ),
+      ],
+    ),
+
+    // ── High Tier ─────────────────────────────────────────────────────────────
+    ModelCatalogEntry(
+      id: lightOnOcr34bGgufId,
+      name: 'LightOnOCR-3 4B (Q4_K_M · GGUF)',
+      description:
+          'High-accuracy 4B end-to-end document OCR on Qwen3.5 — excels at dense tables, small print, LaTeX math, charts-to-tables, and clean full-page Markdown.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'lightonocr-3-4b',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: 'Multilingual (English, European, Persian/Arabic RTL, CJK · tables, math & charts)',
+      parameterLabel: '4B',
+      sizeBytes: 3381227776,
+      estimatedRamBytes: 4900 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_lightOn4bBase/LightOnOCR-3-4B-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.high,
+      isTierPrimary: true,
+      ocrPrompt: '',
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'LightOnOCR-3-4B-Q4_K_M.gguf',
+          downloadUrl: '$_lightOn4bBase/LightOnOCR-3-4B-Q4_K_M.gguf',
+          sizeBytes: 2708804576,
+          expectedSha256: 'b1dd753e6f7d7d7ee3e86134337dd1ae7b08e2ed181989ae8264aa670d8ccc26',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-LightOnOCR-3-4B-F16.gguf',
+          downloadUrl: '$_lightOn4bBase/mmproj-LightOnOCR-3-4B-F16.gguf',
+          sizeBytes: 672423200,
+          expectedSha256: '21eae623f60580f19ae4f04716292cd76ad36b420ee01e761254c8b1ec966321',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: qianfanOcr4bGgufId,
+      name: 'Qianfan-OCR 4B (Q8_0 · GGUF)',
+      description:
+          '192-language end-to-end document intelligence parser (~93.1 OmniDocBench) from ggml-org with AnyResolution vision for complex layouts & RTL scripts.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'qianfan-ocr-4b',
+      quantization: 'Q8_0 + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: '192 languages (English, Persian, Arabic, Cyrillic, CJK · complex layouts)',
+      parameterLabel: '4B',
+      sizeBytes: 5348210080,
+      estimatedRamBytes: 6600 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_qianfanOcrBase/Qianfan-OCR-Q8_0.gguf',
+      ocrTier: OcrHardwareTier.high,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'Qianfan-OCR-Q8_0.gguf',
+          downloadUrl: '$_qianfanOcrBase/Qianfan-OCR-Q8_0.gguf',
+          sizeBytes: 4703187456,
+          expectedSha256: '9d8046a3b5c398a905e9e26237bd66ed5625993c5a95810ccbb33678313e5189',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-Qianfan-OCR-f16.gguf',
+          downloadUrl: '$_qianfanOcrBase/mmproj-Qianfan-OCR-f16.gguf',
+          sizeBytes: 645022624,
+          expectedSha256: 'b446e61214fe8c7a3cadd8ccf03fae1adc6b613a56ba704e098276d81f530403',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: chandraOcr2GgufId,
+      name: 'Chandra-OCR 2 (5.3B · Q4_K_M · GGUF)',
+      description:
+          'Dedicated 5.3B layout & script specialist with leading Persian (75.1%) and Arabic (68.4%) RTL benchmarks, handwriting, forms, and complex tables.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'chandra-ocr-2',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Modified OpenRAIL-M',
+      languagesSummary: '90+ languages (top Persian & Arabic RTL, European, CJK · forms & handwriting)',
+      parameterLabel: '5.3B',
+      sizeBytes: 3738808640,
+      estimatedRamBytes: 5300 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_chandra2Base/chandra-ocr-2.Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.high,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'chandra-ocr-2.Q4_K_M.gguf',
+          downloadUrl: '$_chandra2Base/chandra-ocr-2.Q4_K_M.gguf',
+          sizeBytes: 3066385440,
+          expectedSha256: '29ec72bf3afa35ca13a017efa696c09ba406671f90bcedbcdcf8e884391d3efb',
+        ),
+        ModelBundleFile(
+          relativePath: 'chandra-ocr-2.mmproj-f16.gguf',
+          downloadUrl: '$_chandra2Base/chandra-ocr-2.mmproj-f16.gguf',
+          sizeBytes: 672423200,
+          expectedSha256: '9235483343937e5a43aa28e4e2f80ca4c8319062595c6ae0784b461772e5df65',
+        ),
+      ],
+    ),
+
+    // ── Very High Tier ────────────────────────────────────────────────────────
+    ModelCatalogEntry(
+      id: qwen359bOcrGgufId,
+      name: 'Qwen 3.5 9B Vision OCR (Q4_K_M · GGUF)',
+      description:
+          'Desktop-class 9B multimodal model across 201 languages — exceptional accuracy on mixed Persian/Arabic + English, handwriting, messy scans & formulas.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'qwen35-9b',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: '201 languages (Persian, Arabic, English, European, CJK · handwriting & tables)',
+      parameterLabel: '9B',
+      sizeBytes: 6598688544,
+      estimatedRamBytes: 9400 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_qwen359bBase/Qwen3.5-9B-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.veryHigh,
+      isTierPrimary: true,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'Qwen3.5-9B-Q4_K_M.gguf',
+          downloadUrl: '$_qwen359bBase/Qwen3.5-9B-Q4_K_M.gguf',
+          sizeBytes: 5680522464,
+          expectedSha256: '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-F16.gguf',
+          downloadUrl: '$_qwen359bBase/mmproj-F16.gguf',
+          sizeBytes: 918166080,
+          expectedSha256: 'f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: olmOcr27bGgufId,
+      name: 'olmOCR 2 7B (Q4_K_M · GGUF)',
+      description:
+          'AllenAI RL-trained 7B PDF-to-Markdown specialist tuned for multi-column academic papers, equations, tables, and faithful natural reading order.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'olmocr-2-7b',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: 'English & multilingual academic/business PDFs · LaTeX math & tables',
+      parameterLabel: '7B',
+      sizeBytes: 6037234976,
+      estimatedRamBytes: 8600 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_olmOcr27bBase/olmOCR-2-7B-1025-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.veryHigh,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'olmOCR-2-7B-1025-Q4_K_M.gguf',
+          downloadUrl: '$_olmOcr27bBase/olmOCR-2-7B-1025-Q4_K_M.gguf',
+          sizeBytes: 4683072032,
+          expectedSha256: '821ed0a31450d7d265bcc05519a28ebb43eb3cd2738ca543fa11b78f35153e25',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-olmOCR-2-7B-1025-F16.gguf',
+          downloadUrl: '$_olmOcr27bBase/mmproj-olmOCR-2-7B-1025-F16.gguf',
+          sizeBytes: 1354162944,
+          expectedSha256: 'fe90b9db826810aa37a17b53bd575ee15a9947e9075d73a8f68e284a38ab5eb4',
+        ),
+      ],
+    ),
+
+    // ── Ultra Tier ────────────────────────────────────────────────────────────
+    ModelCatalogEntry(
+      id: qwen3527bOcrGgufId,
+      name: 'Qwen 3.5 27B Vision OCR (Q4_K_M · GGUF)',
+      description:
+          'Workstation flagship 27B multimodal model delivering near-frontier accuracy on degraded/historical scans, Persian/Arabic cursive & nested tables.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'qwen35-27b',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: '201 languages (historical scans, Persian/Arabic handwriting, scientific layouts)',
+      parameterLabel: '27B',
+      sizeBytes: 17668419744,
+      estimatedRamBytes: 22000 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_qwen3527bBase/Qwen3.5-27B-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.ultra,
+      isTierPrimary: true,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'Qwen3.5-27B-Q4_K_M.gguf',
+          downloadUrl: '$_qwen3527bBase/Qwen3.5-27B-Q4_K_M.gguf',
+          sizeBytes: 16740812704,
+          expectedSha256: '84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-F16.gguf',
+          downloadUrl: '$_qwen3527bBase/mmproj-F16.gguf',
+          sizeBytes: 927607040,
+          expectedSha256: '458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: gemma426bMoeOcrGgufId,
+      name: 'Gemma 4 26B-A4B MoE OCR (UD-Q4_K_M · GGUF)',
+      description:
+          'Fast sparse Mixture-of-Experts (only 4B active params per token) with variable-resolution vision encoder — high workstation accuracy at rapid speed.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'gemma4-26b-a4b',
+      quantization: 'UD-Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: '140+ languages (English, Persian, Arabic, European, CJK · fast MoE decode)',
+      parameterLabel: '26B MoE',
+      sizeBytes: 18140600512,
+      estimatedRamBytes: 22500 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_gemma426bBase/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.ultra,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
+          downloadUrl: '$_gemma426bBase/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
+          sizeBytes: 16947541728,
+          expectedSha256: 'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-F16.gguf',
+          downloadUrl: '$_gemma426bBase/mmproj-F16.gguf',
+          sizeBytes: 1193058784,
+          expectedSha256: '418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f',
+        ),
+      ],
+    ),
+    ModelCatalogEntry(
+      id: gemma431bOcrGgufId,
+      name: 'Gemma 4 31B Dense OCR (Q4_K_M · GGUF)',
+      description:
+          'Maximum-capacity 31B dense Google Gemma 4 vision model with variable aspect-ratio encoding for dense archival documents, charts & subtle scripts.',
+      role: ModelRole.ocr,
+      format: ModelFormat.gguf,
+      architecture: 'gemma4-31b',
+      quantization: 'Q4_K_M + F16 mmproj',
+      license: 'Apache-2.0',
+      languagesSummary: '140+ languages (English, Persian, Arabic, European, CJK · archival & charts)',
+      parameterLabel: '31B',
+      sizeBytes: 19522690464,
+      estimatedRamBytes: 24500 * 1024 * 1024,
+      maxSequenceLength: 32768,
+      recommendedProfile: SearchPerformanceProfile.highQuality,
+      downloadUrl: '$_gemma431bBase/gemma-4-31B-it-Q4_K_M.gguf',
+      ocrTier: OcrHardwareTier.ultra,
+      ocrPrompt: markdownPrompt,
+      bundleFiles: [
+        ModelBundleFile(
+          relativePath: 'gemma-4-31B-it-Q4_K_M.gguf',
+          downloadUrl: '$_gemma431bBase/gemma-4-31B-it-Q4_K_M.gguf',
+          sizeBytes: 18323733440,
+          expectedSha256: '38bd64c852c4b460434cc7162fa9bdcf242faf86502581a754cb72956bb17f84',
+        ),
+        ModelBundleFile(
+          relativePath: 'mmproj-F16.gguf',
+          downloadUrl: '$_gemma431bBase/mmproj-F16.gguf',
+          sizeBytes: 1198957024,
+          expectedSha256: '6edcca228213c28d3567a35d22f849eea52d8360875093851959adf5d2f270eb',
+        ),
+      ],
     ),
   ];
 
@@ -810,6 +1324,12 @@ abstract final class VlmOcrCatalog {
     }
     return null;
   }
+
+  /// Returns all curated VLM OCR entries belonging to [tier].
+  static List<ModelCatalogEntry> forTier(OcrHardwareTier tier) => [
+    for (final entry in entries)
+      if (entry.ocrTier == tier) entry,
+  ];
 }
 
 /// Curated opt-in quantized ONNX Speech-to-Text (Whisper / Moonshine) packs.

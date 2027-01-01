@@ -18,10 +18,42 @@ import 'package:path/path.dart' as p;
 typedef VlmOcrInferenceRunner = Future<String> Function({required ModelAsset asset, required String imageFilePath, required String prompt});
 
 /// 100% offline Vision-Language GGUF OCR engine powered by `llamadart` (`llama.cpp`
-/// + multimodal projector `mmproj`), designed for `PaddlePaddle/PaddleOCR-VL-1.8-GGUF`
-/// and user-imported GGUF VLM OCR models.
+/// + multimodal projector `mmproj`), supporting curated multi-tier OCR VLMs
+/// (`LightOnOCR-3`, `GLM-OCR`, `PaddleOCR-VL`, `dots.ocr`, `DeepSeek-OCR`,
+/// `Qianfan-OCR`, `Chandra-OCR 2`, `olmOCR 2`, `Qwen 3.5`, `Gemma 4`) as well as
+/// user-imported GGUF VLM OCR models.
 class VlmGgufOcrEngine implements IOcrEngine {
   static const String defaultOcrPrompt = 'OCR:';
+  static const String glmOcrPrompt = 'Text Recognition:';
+  static const String deepSeekOcrPrompt = 'Convert the document to markdown.';
+  static const String lightOnOcrPrompt = '';
+  static const String markdownOcrPrompt =
+      'Extract and transcribe all text, tables, and formulas from this document image verbatim in Markdown. '
+      'Preserve the original language, script, and reading order without translating or summarizing.';
+
+  /// Resolves the optimal OCR prompt for [asset], checking the curated catalog
+  /// first and falling back to architecture/name heuristics for local imports.
+  static String resolvePromptForAsset(ModelAsset asset) {
+    final catalogPrompt = ModelCatalogRegistry.findById(asset.id)?.ocrPrompt;
+    if (catalogPrompt != null) return catalogPrompt;
+
+    final fingerprint = '${asset.modelArchitecture} ${asset.name} ${asset.id}'.toLowerCase();
+    if (fingerprint.contains('lightonocr')) return lightOnOcrPrompt;
+    if (fingerprint.contains('glm-ocr') || fingerprint.contains('glm_ocr')) return glmOcrPrompt;
+    if (fingerprint.contains('deepseek-ocr') || fingerprint.contains('deepseek_ocr')) return deepSeekOcrPrompt;
+    if (fingerprint.contains('paddleocr')) return defaultOcrPrompt;
+    if (fingerprint.contains('dots.ocr') ||
+        fingerprint.contains('dots-ocr') ||
+        fingerprint.contains('dots_ocr') ||
+        fingerprint.contains('qianfan') ||
+        fingerprint.contains('chandra') ||
+        fingerprint.contains('olmocr') ||
+        fingerprint.contains('qwen') ||
+        fingerprint.contains('gemma')) {
+      return markdownOcrPrompt;
+    }
+    return defaultOcrPrompt;
+  }
 
   final IModelRepository _modelRepository;
   final IGpuSafeModeStore _gpuSafeModeStore;
@@ -48,7 +80,7 @@ class VlmGgufOcrEngine implements IOcrEngine {
        _customRunner = customRunner;
 
   @override
-  String get engineName => 'PaddleOCR-VL / VLM (Offline GGUF)';
+  String get engineName => 'Vision-Language OCR (Offline GGUF)';
 
   /// Releases any loaded native VLM weights (e.g. after model switch or deletion).
   Future<void> invalidateModelCache() => _serialized(_disposeEngine);
@@ -104,13 +136,13 @@ class VlmGgufOcrEngine implements IOcrEngine {
       return OcrEngineStatus(
         isAvailable: false,
         engineName: engineName,
-        statusMessage: 'No Vision-Language GGUF OCR model installed yet. Install PaddleOCR-VL 1.8 in Models -> OCR.',
+        statusMessage: 'No Vision-Language GGUF OCR model installed yet. Install one in Models -> OCR.',
       );
     }
     return OcrEngineStatus(
       isAvailable: true,
       engineName: asset.name,
-      statusMessage: 'Ready offline (${asset.name} · 109+ languages via llama.cpp)',
+      statusMessage: 'Ready offline (${asset.name} · Vision-Language GGUF via llama.cpp)',
       availableLanguages: _multilingualPacks(asset.name),
     );
   }
@@ -130,15 +162,16 @@ class VlmGgufOcrEngine implements IOcrEngine {
       }
       final asset = await resolveInstalledModel();
       if (asset == null) {
-        throw const OcrException('No Vision-Language GGUF OCR model is installed. Install PaddleOCR-VL 1.8 in Models -> OCR.');
+        throw const OcrException('No Vision-Language GGUF OCR model is installed. Install one in Models -> OCR.');
       }
 
       final sw = Stopwatch()..start();
       final prepared = await _prepareTempImage(input);
+      final prompt = resolvePromptForAsset(asset);
       try {
         final rawText = _customRunner != null
-            ? await _customRunner(asset: asset, imageFilePath: prepared.file.path, prompt: defaultOcrPrompt)
-            : await _runNativeInference(asset: asset, imageFilePath: prepared.file.path, prompt: defaultOcrPrompt);
+            ? await _customRunner(asset: asset, imageFilePath: prepared.file.path, prompt: prompt)
+            : await _runNativeInference(asset: asset, imageFilePath: prepared.file.path, prompt: prompt);
         sw.stop();
 
         final cleaned = _normalizeOutputText(rawText);
@@ -184,13 +217,13 @@ class VlmGgufOcrEngine implements IOcrEngine {
         role: LlamaChatRole.user,
         content: [
           LlamaImageContent(path: imageFilePath),
-          LlamaTextContent(prompt),
+          if (prompt.isNotEmpty) LlamaTextContent(prompt),
         ],
       ),
     ];
 
     final buffer = StringBuffer();
-    const params = GenerationParams(maxTokens: 2048, temp: 0.0, topP: 1.0);
+    const params = GenerationParams(maxTokens: 4096, temp: 0.0, topP: 1.0);
     await for (final chunk in engine.create(messages, params: params, enableThinking: false)) {
       if (chunk.text.isNotEmpty) {
         buffer.write(chunk.text);

@@ -41,7 +41,7 @@ class ModelCatalogService {
   /// Monotonic version of the built-in compiled catalog. Any cached or remote
   /// manifest with a lower `catalogVersion` is ignored so an older cache never
   /// shadows a newer app release.
-  static const int builtInCatalogVersion = 3;
+  static const int builtInCatalogVersion = 4;
 
   static const String cacheFileName = 'model_catalog_cache.json';
 
